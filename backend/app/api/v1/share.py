@@ -110,6 +110,12 @@ def patch_pledge(
     pledge = db.query(Pledge).filter(Pledge.id == pledge_id).first()
     if not pledge:
         raise HTTPException(404, "Pledge not found")
+    link = db.query(ShareLink).filter(ShareLink.id == pledge.share_link_id).first()
+    if not link:
+        raise HTTPException(404, "Pledge not found")
+    req = get_request(db, link.request_id)
+    if req.hospital_id != user.hospital_id:
+        raise HTTPException(403, "Not your hospital request")
     pledge.status = body.status
     if body.notes is not None:
         pledge.notes = body.notes

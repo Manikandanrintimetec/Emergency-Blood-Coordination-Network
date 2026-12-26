@@ -1,3 +1,5 @@
+import re
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -6,7 +8,7 @@ from app.ai import ai_service
 from app.core.deps import require_roles
 from app.core.enums import RoleName
 from app.db.session import get_db
-from app.models import User
+from app.models import Request, User
 from app.services.request_service import get_request
 
 router = APIRouter(prefix="/ai", tags=["ai"])
@@ -154,20 +156,19 @@ def chat(
         )
     ),
 ):
-    import re
-
-    from app.models import Request
-
     result = ai_service.interpret(body.message, context=_chat_context(db, user))
+    code = re.search(r"\b(?:REQ|PUB)-\d+\b", body.message, re.I)
+    coded_request = None
+    if code:
+        coded_request = db.query(Request).filter(Request.public_code == code.group(0).upper()).first()
+        if coded_request and not _can_summarize_request(user, coded_request.hospital_id):
+            raise HTTPException(403, "Not your hospital request")
     if result["intent"] == "insights" and not result.get("reply"):
         summary = ai_service.operational_insights(_insight_stats(db))
         result["reply"] = summary
     elif result["intent"] == "summary" and not result.get("reply"):
-        req = None
-        code = re.search(r"\b(?:REQ|PUB)-\d+\b", body.message, re.I)
-        if code:
-            req = db.query(Request).filter(Request.public_code == code.group(0).upper()).first()
-        elif user.hospital_id:
+        req = coded_request
+        if not code and user.hospital_id:
             req = (
                 db.query(Request)
                 .filter(Request.hospital_id == user.hospital_id)
@@ -191,9 +192,13 @@ def chat(
     return result
 
 
-def _chat_context(db: Session, user: User) -> str:
-    from app.models import Request
+def _can_summarize_request(user: User, hospital_id: int) -> bool:
+    if RoleName.PLATFORM_ADMIN.value in {role.role for role in user.roles}:
+        return True
+    return user.hospital_id == hospital_id
 
+
+def _chat_context(db: Session, user: User) -> str:
     lines = ["Use these facts when they help. Do not invent counts."]
     if user.hospital_id:
         req = (

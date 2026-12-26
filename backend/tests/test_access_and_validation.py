@@ -7,7 +7,8 @@ from datetime import date, timedelta
 import pytest
 
 from app.core.enums import RoleName
-from app.models import Appointment, AuditLog, BloodUnit, Hospital, User
+from app.models import Appointment, AuditLog, BloodUnit, Hospital, Notification, Pledge, User
+from tests.conftest import login
 from tests.test_document_scenarios import API, accept, add_hospital, add_user, new_request, now, open_offer, staff
 
 
@@ -176,6 +177,72 @@ def test_unit_status_must_be_a_known_status(client, db_session):
     assert client.patch(f"{API}/inventory/units/CC-1/status", headers=priya, params={"status": "Teleported"}).status_code == 422
     assert unit_status(db_session, "CC-1") == "Available"
     assert client.patch(f"{API}/inventory/units/CC-1/status", headers=priya, params={"status": "Quarantined"}).status_code == 200
+
+
+def test_reserved_unit_status_cannot_be_changed_by_hand(client, db_session):
+    priya = staff(client, "priya@citycare.test")
+    new_request(client, priya, units=1)
+    assert unit_status(db_session, "CC-1") == "Reserved"
+    refused = client.patch(f"{API}/inventory/units/CC-1/status", headers=priya, params={"status": "Available"})
+    assert refused.status_code == 400
+    assert unit_status(db_session, "CC-1") == "Reserved"
+    harbor = staff(client, "officer@harbor.test")
+    assert client.patch(f"{API}/inventory/units/HB-1/status", headers=priya, params={"status": "Quarantined"}).status_code == 404
+    assert unit_status(db_session, "HB-1") == "Available"
+    assert client.patch(f"{API}/inventory/units/HB-1/status", headers=harbor, params={"status": "Quarantined"}).status_code == 200
+
+
+def test_chat_summary_by_code_stays_inside_the_hospital(client, db_session):
+    priya = staff(client, "priya@citycare.test")
+    req = new_request(client, priya, units=1)
+    harbor = staff(client, "officer@harbor.test")
+    blocked = client.post(f"{API}/ai/chat", headers=harbor, json={"message": f"summary of {req['public_code']}"})
+    assert blocked.status_code == 403
+    own = client.post(f"{API}/ai/chat", headers=priya, json={"message": f"summary of {req['public_code']}"})
+    assert own.status_code == 200
+    assert req["public_code"] in own.json()["reply"]
+    add_user(db_session, "root@ebcn.test", RoleName.PLATFORM_ADMIN.value)
+    root = client.post(
+        f"{API}/ai/chat",
+        headers=staff(client, "root@ebcn.test"),
+        json={"message": f"summary of {req['public_code']}"},
+    )
+    assert root.status_code == 200
+    assert req["public_code"] in root.json()["reply"]
+
+
+def test_other_hospital_cannot_update_a_pledge(client, db_session):
+    priya = staff(client, "priya@citycare.test")
+    req = new_request(client, priya, units=1)
+    token = client.post(f"{API}/requests/{req['id']}/share", headers=priya).json()["share_token"]
+    pledge = client.post(
+        f"{API}/share/{token}/pledges",
+        json={"name": "Ravi", "contact": "9876543210", "blood_group": "AB+"},
+    ).json()
+    harbor = staff(client, "officer@harbor.test")
+    blocked = client.patch(f"{API}/pledges/{pledge['id']}", headers=harbor, json={"status": "contacted"})
+    assert blocked.status_code == 403
+    db_session.expire_all()
+    assert db_session.get(Pledge, pledge["id"]).status == "pledged"
+    updated = client.patch(f"{API}/pledges/{pledge['id']}", headers=priya, json={"status": "contacted"})
+    assert updated.status_code == 200
+    assert updated.json()["status"] == "contacted"
+
+
+def test_notification_can_be_marked_read_only_by_its_hospital_or_owner(client, db_session):
+    priya = staff(client, "priya@citycare.test")
+    req = new_request(client, priya, units=2)
+    harbor = staff(client, "officer@harbor.test")
+    notes = client.get(f"{API}/notifications", headers=harbor).json()
+    note = next(n for n in notes if req["public_code"] in n["title"])
+    donor = login(client, "donor@ebcn.test")
+    assert client.post(f"{API}/notifications/{note['id']}/read", headers=donor).json() == {"ok": False}
+    assert client.post(f"{API}/notifications/{note['id']}/read", headers=priya).json() == {"ok": False}
+    db_session.expire_all()
+    assert db_session.get(Notification, note["id"]).is_read is False
+    assert client.post(f"{API}/notifications/{note['id']}/read", headers=harbor).json() == {"ok": True}
+    db_session.expire_all()
+    assert db_session.get(Notification, note["id"]).is_read is True
 
 
 def test_admin_rejects_unknown_hospital_status_and_non_positive_config(client, db_session):

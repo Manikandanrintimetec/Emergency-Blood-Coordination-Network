@@ -98,15 +98,4 @@ def patch_unit_status(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.HOSPITAL_ADMIN.value)),
 ):
-    from fastapi import HTTPException
-    from app.models import BloodUnit
-    from app.services.audit_service import log_action
-
-    unit = db.query(BloodUnit).filter(BloodUnit.unit_code == unit_code).first()
-    if not unit or unit.hospital_id != user.hospital_id:
-        raise HTTPException(404, "Unit not found")
-    unit.status = status.value
-    log_action(db, actor_id=user.id, action="unit.status", entity_type="blood_unit", entity_id=unit_code, meta={"status": status.value})
-    db.commit()
-    db.refresh(unit)
-    return unit
+    return inventory_service.update_unit_status(db, user, unit_code, status.value)

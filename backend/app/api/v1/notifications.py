@@ -76,6 +76,12 @@ def list_notifications(
     ]
 
 
+def _can_read_notification(user: User, note: Notification) -> bool:
+    if note.user_id == user.id:
+        return True
+    return bool(user.hospital_id and note.hospital_id == user.hospital_id)
+
+
 @router.post("/{notification_id}/read")
 def mark_read(
     notification_id: int,
@@ -83,9 +89,7 @@ def mark_read(
     user: User = Depends(get_current_user),
 ):
     n = db.query(Notification).filter(Notification.id == notification_id).first()
-    if not n:
-        return {"ok": False}
-    if user.hospital_id and n.hospital_id and n.hospital_id != user.hospital_id and n.user_id != user.id:
+    if not n or not _can_read_notification(user, n):
         return {"ok": False}
     n.is_read = True
     db.commit()

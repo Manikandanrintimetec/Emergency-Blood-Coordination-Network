@@ -3,10 +3,25 @@ from datetime import date, datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.enums import UnitStatus
-from app.models import BloodUnit, Hospital, User
+from app.core.enums import ReservationStatus, UnitStatus
+from app.models import BloodUnit, Hospital, Reservation, User
 from app.rules.matching import unit_is_offerable
 from app.services.audit_service import log_action
+
+# Manual stock changes only. Reservation, dispatch, receipt and clinical outcomes stay on their own paths.
+_MANUAL_STATUS_CHANGES = {
+    UnitStatus.AVAILABLE.value: {
+        UnitStatus.QUARANTINED.value,
+        UnitStatus.UNAVAILABLE.value,
+        UnitStatus.DISCARDED.value,
+    },
+    UnitStatus.UNAVAILABLE.value: {
+        UnitStatus.AVAILABLE.value,
+        UnitStatus.QUARANTINED.value,
+        UnitStatus.DISCARDED.value,
+    },
+    UnitStatus.QUARANTINED.value: {UnitStatus.DISCARDED.value},
+}
 
 
 def add_unit(
@@ -69,6 +84,35 @@ def _unit_for_hospital(db: Session, user: User, unit_code: str) -> BloodUnit:
     unit = db.query(BloodUnit).filter(BloodUnit.unit_code == unit_code).first()
     if not unit or unit.hospital_id != user.hospital_id:
         raise HTTPException(404, "Unit not found")
+    return unit
+
+
+def update_unit_status(db: Session, user: User, unit_code: str, status: str) -> BloodUnit:
+    unit = _unit_for_hospital(db, user, unit_code)
+    allowed = _MANUAL_STATUS_CHANGES.get(unit.status, set())
+    if status not in allowed:
+        raise HTTPException(400, "This unit status can only change through the reservation or transfer flow")
+    live = (
+        db.query(Reservation)
+        .filter(
+            Reservation.unit_id == unit.id,
+            Reservation.status.in_([ReservationStatus.ACTIVE.value, ReservationStatus.COMMITTED.value]),
+        )
+        .first()
+    )
+    if live:
+        raise HTTPException(400, "A reserved unit cannot change status here")
+    unit.status = status
+    log_action(
+        db,
+        actor_id=user.id,
+        action="unit.status",
+        entity_type="blood_unit",
+        entity_id=unit_code,
+        meta={"status": status},
+    )
+    db.commit()
+    db.refresh(unit)
     return unit
 
 
