@@ -1,0 +1,83 @@
+"""Shapes database rows into API responses. Shared by routers so none of them imports another router."""
+
+from sqlalchemy.orm import Session
+
+from app.core.enums import ReservationStatus, UnitStatus
+from app.models import Appointment, BloodUnit, Donation, DonorAlert, Offer, Request
+from app.schemas.requests import OfferOut, RequestOut, ReservationOut
+from app.services.tracking_service import active_tracking_link
+
+LIVE_RESERVATION_STATUSES = {ReservationStatus.ACTIVE.value, ReservationStatus.COMMITTED.value}
+
+
+def offer_to_out(offer: Offer) -> OfferOut:
+    return OfferOut(
+        id=offer.id,
+        request_id=offer.request_id,
+        hospital_id=offer.hospital_id,
+        hospital_name=offer.hospital.name if offer.hospital else None,
+        wave=offer.wave,
+        radius_km=offer.radius_km,
+        units_requested=offer.units_requested,
+        units_accepted=offer.units_accepted,
+        status=offer.status,
+        reject_reason=offer.reject_reason,
+        expires_at=offer.expires_at,
+    )
+
+
+def _count_units_in_testing(db: Session, request_id: int) -> int:
+    return (
+        db.query(BloodUnit)
+        .join(Donation, BloodUnit.donation_id == Donation.id)
+        .join(Appointment, Donation.appointment_id == Appointment.id)
+        .join(DonorAlert, Appointment.donor_alert_id == DonorAlert.id)
+        .filter(DonorAlert.request_id == request_id, BloodUnit.status == UnitStatus.QUARANTINED.value)
+        .count()
+    )
+
+
+def serialize_request(req: Request, db: Session | None = None) -> RequestOut:
+    hospital_reserved = 0
+    donor_reserved = 0
+    for reservation in req.reservations:
+        if reservation.status not in LIVE_RESERVATION_STATUSES:
+            continue
+        if reservation.unit and reservation.unit.donation_id:
+            donor_reserved += 1
+        else:
+            hospital_reserved += 1
+    live_allocated = hospital_reserved + donor_reserved
+    return RequestOut(
+        id=req.id,
+        public_code=req.public_code,
+        hospital_id=req.hospital_id,
+        hospital_name=req.hospital.name if req.hospital else None,
+        blood_group=req.blood_group,
+        component=req.component,
+        units_required=req.units_required,
+        priority=req.priority,
+        needed_by=req.needed_by,
+        status=req.status,
+        current_radius_km=req.current_radius_km,
+        current_wave=req.current_wave,
+        remaining_shortage=max(0, req.units_required - live_allocated),
+        hospital_reserved=hospital_reserved,
+        donor_units_reserved=donor_reserved,
+        donor_units_in_testing=_count_units_in_testing(db, req.id) if db is not None else 0,
+        notes=req.notes,
+        tracking_link_active=bool(db and active_tracking_link(db, req.id)),
+        offers=[offer_to_out(o) for o in req.offers],
+        reservations=[
+            ReservationOut(
+                id=r.id,
+                unit_id=r.unit_id,
+                unit_code=r.unit.unit_code if r.unit else None,
+                hospital_id=r.hospital_id,
+                status=r.status,
+                unit_status=r.unit.status if r.unit else None,
+                hold_expires_at=r.hold_expires_at,
+            )
+            for r in req.reservations
+        ],
+    )

@@ -1,0 +1,77 @@
+from datetime import datetime
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.enums import BloodGroup, Component, Priority
+from app.schemas.common import InputModel, ORMModel, ensure_future
+
+
+class RequestCreate(InputModel):
+    blood_group: BloodGroup
+    component: Component
+    units_required: int = Field(ge=1, le=50)
+    priority: Priority = Priority.NORMAL
+    needed_by: datetime
+    notes: str | None = Field(default=None, max_length=2000)
+    patient_ref: str | None = Field(default=None, max_length=128)
+
+    check_needed_by = field_validator("needed_by")(ensure_future)
+
+
+class OfferOut(ORMModel):
+    id: int
+    request_id: int
+    hospital_id: int
+    hospital_name: str | None = None
+    wave: int
+    radius_km: int
+    units_requested: int
+    units_accepted: int
+    status: str
+    reject_reason: str | None = None
+    expires_at: datetime
+
+
+class ReservationOut(ORMModel):
+    id: int
+    unit_id: int
+    unit_code: str | None = None
+    hospital_id: int
+    status: str
+    unit_status: str | None = None
+    hold_expires_at: datetime
+
+
+class RequestOut(ORMModel):
+    id: int
+    public_code: str
+    hospital_id: int
+    hospital_name: str | None = None
+    blood_group: str
+    component: str
+    units_required: int
+    priority: str
+    needed_by: datetime
+    status: str
+    current_radius_km: int
+    current_wave: int
+    remaining_shortage: int
+    hospital_reserved: int = 0
+    donor_units_reserved: int = 0
+    donor_units_in_testing: int = 0
+    notes: str | None = None
+    tracking_link_active: bool = False
+    offers: list[OfferOut] = []
+    reservations: list[ReservationOut] = []
+
+
+class ReservationCreate(InputModel):
+    unit_code: str = Field(min_length=3, max_length=64)
+
+
+class OfferAccept(BaseModel):
+    unit_codes: list[str] = Field(min_length=1)
+
+
+class OfferReject(BaseModel):
+    reason: str = "No matching stock"

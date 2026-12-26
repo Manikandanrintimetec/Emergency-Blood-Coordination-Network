@@ -1,0 +1,92 @@
+from typing import Annotated
+
+from pydantic import BaseModel, Field, field_validator
+
+from app.core.enums import HospitalStatus, RoleName
+from app.core.security import validate_password_strength
+from app.schemas.common import InputModel, ORMModel
+
+
+class HospitalCreate(BaseModel):
+    name: str
+    licence_number: str
+    address: str
+    latitude: float
+    longitude: float
+    is_blood_centre: bool = True
+
+
+class HospitalOut(ORMModel):
+    id: int
+    name: str
+    licence_number: str
+    address: str
+    latitude: float
+    longitude: float
+    status: str
+    is_blood_centre: bool
+    stock_confirmed_at: object | None = None
+
+
+class HospitalStatusUpdate(InputModel):
+    status: HospitalStatus
+
+
+class HospitalProfileUpdate(BaseModel):
+    address: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    is_blood_centre: bool | None = None
+
+
+class StaffCreate(InputModel):
+    email: str
+    full_name: str
+    password: str
+    roles: list[RoleName] = Field(min_length=1)
+
+    @field_validator("password")
+    @classmethod
+    def password_is_strong(cls, value: str) -> str:
+        return validate_password_strength(value)
+
+
+PositiveInt = Annotated[int, Field(ge=1)]
+
+
+class NetworkConfigUpdate(BaseModel):
+    top_n_critical: PositiveInt | None = None
+    top_n_default: PositiveInt | None = None
+    radius_ladder_km: list[PositiveInt] | None = Field(default=None, min_length=1)
+    max_radius_km: PositiveInt | None = None
+    timeout_critical_minutes: PositiveInt | None = None
+    timeout_urgent_minutes: PositiveInt | None = None
+    timeout_normal_minutes: PositiveInt | None = None
+    hold_critical_minutes: PositiveInt | None = None
+    hold_urgent_minutes: PositiveInt | None = None
+    hold_normal_minutes: PositiveInt | None = None
+    stale_stock_warning_hours: PositiveInt | None = None
+    stale_stock_exclude_hours: PositiveInt | None = None
+    donor_lead_time_hours: PositiveInt | None = None
+    tracking_link_ttl_hours: PositiveInt | None = None
+    hold_cutoff_before_needed_by_minutes: int | None = Field(default=None, ge=0)
+    donor_invite_timeout_hours: PositiveInt | None = None
+
+
+class NetworkConfigOut(ORMModel):
+    top_n_critical: int
+    top_n_default: int
+    radius_ladder_km: str
+    max_radius_km: int
+    timeout_critical_minutes: int
+    timeout_urgent_minutes: int
+    timeout_normal_minutes: int
+    hold_critical_minutes: int
+    hold_urgent_minutes: int
+    hold_normal_minutes: int
+    stale_stock_warning_hours: int
+    stale_stock_exclude_hours: int
+    donor_lead_time_hours: int
+    tracking_link_ttl_hours: int
+    hold_cutoff_before_needed_by_minutes: int
+    donor_invite_timeout_hours: int
