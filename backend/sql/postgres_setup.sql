@@ -60,7 +60,9 @@ CREATE TABLE network_config (
     stale_stock_warning_hours   INTEGER NOT NULL DEFAULT 12,
     stale_stock_exclude_hours   INTEGER NOT NULL DEFAULT 72,
     donor_lead_time_hours       INTEGER NOT NULL DEFAULT 72,
-    tracking_link_ttl_hours     INTEGER NOT NULL DEFAULT 72
+    tracking_link_ttl_hours     INTEGER NOT NULL DEFAULT 72,
+    hold_cutoff_before_needed_by_minutes INTEGER NOT NULL DEFAULT 0,
+    donor_invite_timeout_hours  INTEGER NOT NULL DEFAULT 24
 );
 
 CREATE TABLE users (
@@ -141,12 +143,15 @@ CREATE INDEX ix_offers_request_status ON offers (request_id, status);
 CREATE TABLE reservations (
     id               SERIAL PRIMARY KEY,
     request_id       INTEGER NOT NULL REFERENCES requests(id),
-    unit_id          INTEGER NOT NULL UNIQUE REFERENCES blood_units(id),
+    unit_id          INTEGER NOT NULL REFERENCES blood_units(id),
     hospital_id      INTEGER NOT NULL REFERENCES hospitals(id),
     status           VARCHAR(32) NOT NULL DEFAULT 'Active',
     hold_expires_at  TIMESTAMPTZ NOT NULL,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- One live reservation per unit; released and expired ones are history.
+CREATE UNIQUE INDEX uq_reservations_live_unit ON reservations (unit_id)
+    WHERE status IN ('Active', 'Committed');
 CREATE INDEX ix_reservations_request ON reservations (request_id);
 CREATE INDEX ix_reservations_hold ON reservations (hold_expires_at);
 
@@ -192,6 +197,7 @@ CREATE TABLE donor_screenings (
     id                      SERIAL PRIMARY KEY,
     appointment_id          INTEGER NOT NULL UNIQUE REFERENCES donation_appointments(id),
     questionnaire_complete  BOOLEAN NOT NULL DEFAULT FALSE,
+    identity_verified       BOOLEAN NOT NULL DEFAULT TRUE,
     haemoglobin_g_dl        DOUBLE PRECISION,
     decision                VARCHAR(32) NOT NULL,
     decided_by_id           INTEGER NOT NULL REFERENCES users(id),
@@ -284,13 +290,15 @@ INSERT INTO network_config (
     timeout_critical_minutes, timeout_urgent_minutes, timeout_normal_minutes,
     hold_critical_minutes, hold_urgent_minutes, hold_normal_minutes,
     stale_stock_warning_hours, stale_stock_exclude_hours,
-    donor_lead_time_hours, tracking_link_ttl_hours
+    donor_lead_time_hours, tracking_link_ttl_hours,
+    hold_cutoff_before_needed_by_minutes, donor_invite_timeout_hours
 ) VALUES (
     1, 5, 3, '10,25,50,100', 100,
     5, 15, 45,
     20, 45, 240,
     12, 72,
-    72, 72
+    72, 72,
+    0, 24
 );
 
 -- ---------------------------------------------------------------------------

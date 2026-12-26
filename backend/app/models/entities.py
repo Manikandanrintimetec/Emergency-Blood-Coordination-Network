@@ -8,11 +8,13 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -81,6 +83,8 @@ class NetworkConfig(Base):
     stale_stock_exclude_hours: Mapped[int] = mapped_column(Integer, default=72)
     donor_lead_time_hours: Mapped[int] = mapped_column(Integer, default=72)
     tracking_link_ttl_hours: Mapped[int] = mapped_column(Integer, default=72)
+    hold_cutoff_before_needed_by_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    donor_invite_timeout_hours: Mapped[int] = mapped_column(Integer, default=24)
 
 
 class BloodUnit(Base):
@@ -149,10 +153,20 @@ class Offer(Base):
 
 class Reservation(Base):
     __tablename__ = "reservations"
+    # A unit may have many past reservations (released, expired) but only one live one.
+    __table_args__ = (
+        Index(
+            "uq_reservations_live_unit",
+            "unit_id",
+            unique=True,
+            postgresql_where=text("status IN ('Active', 'Committed')"),
+            sqlite_where=text("status IN ('Active', 'Committed')"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     request_id: Mapped[int] = mapped_column(ForeignKey("requests.id"), index=True)
-    unit_id: Mapped[int] = mapped_column(ForeignKey("blood_units.id"), unique=True)
+    unit_id: Mapped[int] = mapped_column(ForeignKey("blood_units.id"))
     hospital_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id"))
     status: Mapped[str] = mapped_column(String(32), default="Active")
     hold_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -219,6 +233,7 @@ class DonorScreening(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     appointment_id: Mapped[int] = mapped_column(ForeignKey("donation_appointments.id"), unique=True)
     questionnaire_complete: Mapped[bool] = mapped_column(Boolean, default=False)
+    identity_verified: Mapped[bool] = mapped_column(Boolean, default=True)
     haemoglobin_g_dl: Mapped[float | None] = mapped_column(Float, nullable=True)
     decision: Mapped[str] = mapped_column(String(32))
     decided_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))

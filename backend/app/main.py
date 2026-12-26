@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 
+from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,12 +8,20 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import engine
+from app.jobs import register_jobs
+
+scheduler = BackgroundScheduler()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
+    if not scheduler.running:
+        register_jobs(scheduler)
+        scheduler.start()
     yield
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
 
 
 settings = get_settings()

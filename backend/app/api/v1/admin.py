@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_roles
-from app.core.enums import RoleName
+from app.core.enums import HospitalStatus, RoleName
 from app.core.security import hash_password
 from app.db.session import get_db
 from app.models import Hospital, User, UserRole
@@ -19,8 +19,15 @@ from app.schemas.admin import (
 )
 from app.services.audit_service import log_action
 from app.services.config_service import get_or_create_config
+from app.services.metrics_service import success_measures as build_measures
 
 router = APIRouter(tags=["admin"])
+
+HOSPITAL_STAFF_ROLES = {
+    RoleName.BLOOD_BANK_OFFICER.value,
+    RoleName.MEDICAL_OFFICER.value,
+    RoleName.HOSPITAL_ADMIN.value,
+}
 
 
 @router.get("/admin/hospitals", response_model=list[HospitalOut])
@@ -43,8 +50,8 @@ def create_hospital(
         name=body.name,
         licence_number=body.licence_number,
         address=body.address,
-        latitude=body.latitude,
-        longitude=body.longitude,
+        latitude=round(body.latitude, 2),
+        longitude=round(body.longitude, 2),
         is_blood_centre=body.is_blood_centre,
         status="pending",
         stock_confirmed_at=None,
@@ -67,6 +74,10 @@ def update_status(
     if not h:
         raise HTTPException(404, "Hospital not found")
     h.status = body.status
+    if body.status in {"suspended", "deactivated"}:
+        from app.services.offer_reservation_service import release_active_reservations_for_hospital
+
+        release_active_reservations_for_hospital(db, h.id)
     db.commit()
     db.refresh(h)
     return h
@@ -97,6 +108,14 @@ def update_my_hospital(
     return hospital
 
 
+@router.get("/admin/metrics")
+def success_measures(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
+):
+    return build_measures(db)
+
+
 @router.get("/admin/summary")
 def network_summary(
     db: Session = Depends(get_db),
@@ -116,11 +135,12 @@ def network_summary(
         RequestStatus.FULLY_ALLOCATED.value,
         RequestStatus.AWAITING_CLINICAL_RELEASE.value,
         RequestStatus.DISPATCHED.value,
+        RequestStatus.RECEIVED.value,
     }
     soon = date.today() + timedelta(days=7)
     return {
-        "hospitals_active": db.query(Hospital).filter(Hospital.status == "active").count(),
-        "hospitals_pending": db.query(Hospital).filter(Hospital.status == "pending").count(),
+        "hospitals_active": db.query(Hospital).filter(Hospital.status == HospitalStatus.ACTIVE.value).count(),
+        "hospitals_pending": db.query(Hospital).filter(Hospital.status == HospitalStatus.PENDING.value).count(),
         "open_requests": db.query(Request).filter(Request.status.in_(open_statuses)).count(),
         "units_available": db.query(BloodUnit).filter(BloodUnit.status == UnitStatus.AVAILABLE.value).count(),
         "units_expiring_7d": db.query(BloodUnit)
@@ -135,8 +155,12 @@ def add_staff(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(RoleName.HOSPITAL_ADMIN.value, RoleName.PLATFORM_ADMIN.value)),
 ):
-    if not user.hospital_id and RoleName.PLATFORM_ADMIN.value not in {r.role for r in user.roles}:
+    is_platform_admin = RoleName.PLATFORM_ADMIN.value in {r.role for r in user.roles}
+    if not user.hospital_id and not is_platform_admin:
         raise HTTPException(400, "No hospital on account")
+    grantable = HOSPITAL_STAFF_ROLES | ({RoleName.PLATFORM_ADMIN.value} if is_platform_admin else set())
+    if not set(body.roles) <= grantable:
+        raise HTTPException(403, "You cannot grant one or more of these roles")
     if db.query(User).filter(User.email == body.email.lower()).first():
         raise HTTPException(400, "Email already registered")
     staff = User(

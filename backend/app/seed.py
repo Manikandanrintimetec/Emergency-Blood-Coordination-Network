@@ -36,6 +36,9 @@ DEMO_USERS = [
     ("admin@citycare.test", "City Care Admin", 0, RoleName.HOSPITAL_ADMIN.value, None),
     ("officer@harbor.test", "Harbor Officer", 1, RoleName.BLOOD_BANK_OFFICER.value, None),
     ("officer@metro.test", "Metro Officer", 2, RoleName.BLOOD_BANK_OFFICER.value, None),
+    ("officer@eastside.test", "Eastside Officer", 3, RoleName.BLOOD_BANK_OFFICER.value, None),
+    ("officer@northline.test", "Northline Officer", 4, RoleName.BLOOD_BANK_OFFICER.value, None),
+    ("officer@lakeview.test", "Lakeview Officer", 5, RoleName.BLOOD_BANK_OFFICER.value, None),
     (
         "donor.ab@ebcn.test",
         "Ananya Donor",
@@ -60,9 +63,47 @@ DEMO_USERS = [
 ]
 
 
+# Available AB+ red cells kept ready so the surrounding-hospital flow can be run at least 10 times.
+TEST_AB_PLUS = {
+    "City Care Hospital": 12,
+    "Harbor Blood Centre": 18,
+    "Metro General": 18,
+    "Eastside Medical": 12,
+    "Northline Hospital": 6,
+    "Lakeview Clinic Blood Bank": 6,
+}
+
+# Every hospital keeps this many available red cells of each group, so any request can search nearby.
+MIN_AVAILABLE_RED_CELLS = 2
+BLOOD_GROUPS = ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-")
+GROUP_CODE = {
+    "A+": "AP",
+    "A-": "AN",
+    "B+": "BP",
+    "B-": "BN",
+    "AB+": "AB",
+    "AB-": "ABN",
+    "O+": "OP",
+    "O-": "ON",
+}
+
+
 def write_credentials(rows: list[tuple[str, str, str]]) -> None:
+    existing: dict[str, tuple[str, str, str]] = {}
+    order: list[str] = []
+    if CREDENTIALS_FILE.exists():
+        for line in CREDENTIALS_FILE.read_text(encoding="utf-8").splitlines():
+            if "|" not in line or line.lstrip().startswith("#"):
+                continue
+            email, role, password = [part.strip() for part in line.split("|", 2)]
+            existing[email] = (email, role, password)
+            order.append(email)
+    for email, role, password in rows:
+        if email not in existing:
+            order.append(email)
+        existing[email] = (email, role, password)
     lines = ["# Demo logins. Development only. Do not commit or share.", "# email | role | password"]
-    lines += [f"{email} | {role} | {password}" for email, role, password in rows]
+    lines += [f"{email} | {role} | {password}" for email, role, password in (existing[email] for email in order)]
     CREDENTIALS_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -112,6 +153,62 @@ def _seed_hospitals_and_units(db: Session) -> list[Hospital]:
     return hospitals
 
 
+def _available_red_cells(db: Session, hospital_id: int, blood_group: str) -> int:
+    return (
+        db.query(BloodUnit)
+        .filter(
+            BloodUnit.hospital_id == hospital_id,
+            BloodUnit.blood_group == blood_group,
+            BloodUnit.component == "RED_CELLS",
+            BloodUnit.status == "Available",
+            BloodUnit.expires_at >= date.today(),
+        )
+        .count()
+    )
+
+
+def _top_up_group(db: Session, hospital: Hospital, blood_group: str, target: int) -> int:
+    """Add available red cells until this hospital has `target` offerable units of one group."""
+    added = 0
+    available = _available_red_cells(db, hospital.id, blood_group)
+    prefix = hospital.licence_number.split("-")[1]
+    token = GROUP_CODE[blood_group]
+    n = 1
+    while available < target:
+        code = f"{prefix}-{token}-{n:03d}"
+        n += 1
+        if db.query(BloodUnit).filter(BloodUnit.unit_code == code).first():
+            continue
+        db.add(
+            BloodUnit(
+                unit_code=code,
+                hospital_id=hospital.id,
+                blood_group=blood_group,
+                component="RED_CELLS",
+                expires_at=date.today() + timedelta(days=30),
+                status="Available",
+            )
+        )
+        available += 1
+        added += 1
+    return added
+
+
+def ensure_testing_stock(db: Session) -> int:
+    """Top up available red cells and refresh stale confirmations. Does not change units already in use."""
+    now = datetime.now(timezone.utc)
+    added = 0
+    hospitals = {h.name: h for h in db.query(Hospital).all()}
+    for name, hospital in hospitals.items():
+        hospital.stock_confirmed_at = now
+        for blood_group in BLOOD_GROUPS:
+            target = MIN_AVAILABLE_RED_CELLS
+            if blood_group == "AB+":
+                target = max(target, TEST_AB_PLUS.get(name, MIN_AVAILABLE_RED_CELLS))
+            added += _top_up_group(db, hospital, blood_group, target)
+    return added
+
+
 def ensure_demo_users(db: Session, hospitals: list[Hospital]) -> list[tuple[str, str, str]]:
     """Create any missing demo user with its own random password. Returns (email, role, password)."""
     created: list[tuple[str, str, str]] = []
@@ -153,7 +250,10 @@ def run() -> None:
         if not hospitals:
             hospitals = _seed_hospitals_and_units(db)
         created = ensure_demo_users(db, hospitals)
+        added = ensure_testing_stock(db)
         db.commit()
+        if added:
+            print(f"Added {added} test units and refreshed stock confirmations")
         if not created:
             print("Seed skipped: hospitals and demo users already exist")
             return
