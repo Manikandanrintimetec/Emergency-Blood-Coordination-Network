@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, setAuth, type LoginResponse } from "../../shared/api/client";
 
 export function LoginPage() {
@@ -53,6 +53,9 @@ export function LoginPage() {
         </form>
         <p className="page-sub" style={{ marginTop: "1rem" }}>
           Demo accounts: priya@citycare.test, officer@harbor.test, donor.ab@ebcn.test. Each has its own password in backend/demo_credentials.txt.
+        </p>
+        <p className="page-sub">
+          <Link to="/public/request">Family request</Link> · <Link to="/donor/register">Register as donor</Link>
         </p>
       </div>
     </div>

@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["JWT_SECRET"] = "test-secret"
+os.environ["GROQ_API_KEY"] = ""
 
 from app.core.enums import RoleName
 from app.core.security import hash_password
@@ -30,7 +31,7 @@ def db_session():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    TestingSession = sessionmaker(bind=engine, autoflush=True, autocommit=False)
     Base.metadata.create_all(bind=engine)
     session = TestingSession()
 

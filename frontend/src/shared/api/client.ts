@@ -36,6 +36,15 @@ export class ApiError extends Error {
   }
 }
 
+/** FastAPI validation errors arrive as a list of {msg}; show the messages, not raw JSON. */
+function readableDetail(detail: unknown): string {
+  if (!Array.isArray(detail)) return "";
+  return detail
+    .map((d) => (typeof d?.msg === "string" ? d.msg.replace(/^Value error, /, "") : ""))
+    .filter(Boolean)
+    .join(" ");
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
   const res = await fetch(`${BASE}${path}`, {
@@ -50,7 +59,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     let message = res.statusText;
     try {
       const body = await res.json();
-      message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail || body);
+      message = typeof body.detail === "string" ? body.detail : readableDetail(body.detail) || JSON.stringify(body);
     } catch {
       /* ignore */
     }

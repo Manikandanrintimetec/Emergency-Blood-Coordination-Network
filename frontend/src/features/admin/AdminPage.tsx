@@ -27,6 +27,13 @@ type Summary = {
   units_available: number;
   units_expiring_7d: number;
 };
+type Metrics = {
+  average_hours_to_full_allocation: number | null;
+  hospital_response_rate: number | null;
+  hospital_stock_share: number | null;
+  donation_share: number | null;
+  invited_donors_cleared_rate: number | null;
+};
 
 export function AdminPage() {
   const user = getUser();
@@ -58,6 +65,16 @@ export function AdminPage() {
     queryKey: ["summary"],
     queryFn: () => api<Summary>("/api/v1/admin/summary"),
     enabled: !!isPlatform,
+  });
+  const metrics = useQuery({
+    queryKey: ["metrics"],
+    queryFn: () => api<Metrics>("/api/v1/admin/metrics"),
+    enabled: !!isPlatform,
+  });
+  const insights = useQuery({
+    queryKey: ["insights"],
+    queryFn: () => api<{ summary: string }>("/api/v1/ai/insights"),
+    enabled: !!isPlatform || !!user?.roles.includes("hospital_admin"),
   });
 
   const addStaff = useMutation({
@@ -154,6 +171,25 @@ export function AdminPage() {
       <h1 className="page-title">{isPlatform ? "Platform admin" : "Hospital admin"}</h1>
       {message && <p className="page-sub">{message}</p>}
       {error && <p className="error">{error}</p>}
+
+      {insights.data && (
+        <div className="panel">
+          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Operational insights</h2>
+          <p>{insights.data.summary}</p>
+        </div>
+      )}
+
+      {isPlatform && metrics.data && (
+        <div className="panel">
+          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Success measures</h2>
+          <p className="page-sub">
+            Average hours to full allocation: {metrics.data.average_hours_to_full_allocation ?? "—"}. Hospital response
+            rate: {metrics.data.hospital_response_rate ?? "—"}. Hospital stock share:{" "}
+            {metrics.data.hospital_stock_share ?? "—"}. Donation share: {metrics.data.donation_share ?? "—"}. Invited
+            donors cleared: {metrics.data.invited_donors_cleared_rate ?? "—"}.
+          </p>
+        </div>
+      )}
 
       {isPlatform && summary.data && (
         <div className="panel">
