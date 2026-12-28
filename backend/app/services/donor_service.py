@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.enums import RoleName, ScreeningDecision
 from app.core.security import hash_password
-from app.models import Appointment, Donation, Donor, DonorAlert, DonorScreening, User, UserRole
+from app.models import Appointment, Donation, Donor, DonorAlert, DonorScreening, NetworkConfig, User, UserRole
 from app.rules.donor_rules import deferral_reason
 from app.rules.pincode import donor_point, pincode_format_ok
 from app.services.audit_service import log_action
@@ -32,6 +32,16 @@ def _checked_last_donation(value: date | None, recorded: date | None = None) -> 
     return value
 
 
+def _check_age(age: int, cfg: NetworkConfig) -> None:
+    if age < cfg.donor_min_age or age > cfg.donor_max_age:
+        raise HTTPException(400, f"Age must be between {cfg.donor_min_age} and {cfg.donor_max_age}")
+
+
+def _check_weight(weight_kg: float, cfg: NetworkConfig) -> None:
+    if weight_kg < cfg.donor_min_weight_kg:
+        raise HTTPException(400, f"Weight must be at least {cfg.donor_min_weight_kg} kg")
+
+
 def register_donor(
     db: Session,
     *,
@@ -47,10 +57,9 @@ def register_donor(
 ) -> Donor:
     if not consent:
         raise HTTPException(400, "Consent is required")
-    if age < 18 or age > 65:
-        raise HTTPException(400, "Age must be between 18 and 65")
-    if weight_kg < 50:
-        raise HTTPException(400, "Weight must be at least 50 kg")
+    cfg = get_or_create_config(db)
+    _check_age(age, cfg)
+    _check_weight(weight_kg, cfg)
     home_pincode = _checked_pincode(home_pincode)
     last_donation_date = _checked_last_donation(last_donation_date)
     if db.query(User).filter(User.email == email.lower()).first():
@@ -111,13 +120,12 @@ def update_donor_profile(
         donor.blood_group = blood_group
     if home_pincode is not None:
         donor.home_pincode = home_pincode
+    cfg = get_or_create_config(db)
     if age is not None:
-        if age < 18 or age > 65:
-            raise HTTPException(400, "Age must be between 18 and 65")
+        _check_age(age, cfg)
         donor.age = age
     if weight_kg is not None:
-        if weight_kg < 50:
-            raise HTTPException(400, "Weight must be at least 50 kg")
+        _check_weight(weight_kg, cfg)
         donor.weight_kg = weight_kg
     if available is not None:
         donor.available = available
@@ -145,7 +153,7 @@ def active_deferrals(db: Session, donor_id: int | None = None) -> dict[int, str]
     return found
 
 
-def eligibility_precheck(donor: Donor, deferral: str | None = None) -> dict:
+def eligibility_precheck(donor: Donor, deferral: str | None, cfg: NetworkConfig) -> dict:
     """Pre-check only — final eligibility is medical officer decision."""
     reasons: list[str] = []
     ok = True
@@ -164,20 +172,19 @@ def eligibility_precheck(donor: Donor, deferral: str | None = None) -> dict:
     if donor.age is None:
         ok = False
         reasons.append("Age not recorded")
-    elif donor.age < 18 or donor.age > 65:
+    elif donor.age < cfg.donor_min_age or donor.age > cfg.donor_max_age:
         ok = False
-        reasons.append("Age outside 18–65")
+        reasons.append(f"Age outside {cfg.donor_min_age}–{cfg.donor_max_age}")
     if donor.weight_kg is None:
         ok = False
         reasons.append("Weight not recorded")
-    elif donor.weight_kg < 50:
+    elif donor.weight_kg < cfg.donor_min_weight_kg:
         ok = False
-        reasons.append("Weight under 50 kg")
+        reasons.append(f"Weight under {cfg.donor_min_weight_kg} kg")
     if donor.last_donation_date:
-        # conservative 90-day gap for whole blood style MVP
-        if date.today() - donor.last_donation_date < timedelta(days=90):
+        if date.today() - donor.last_donation_date < timedelta(days=cfg.donor_min_gap_days):
             ok = False
-            reasons.append("Last donation within 90 days")
+            reasons.append(f"Last donation within {cfg.donor_min_gap_days} days")
     return {"eligible_for_invite": ok, "reasons": reasons}
 
 

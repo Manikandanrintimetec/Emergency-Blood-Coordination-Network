@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getUser } from "../../shared/api/client";
 import { NetworkConfigPanel } from "./NetworkConfigPanel";
 import { StaffPanel } from "./StaffPanel";
+import { TrackingLinkPanel } from "./TrackingLinkPanel";
 
 type Hospital = {
   id: number;
@@ -287,6 +288,7 @@ export function AdminPage() {
         />
       )}
 
+      {isPlatform && <TrackingLinkPanel />}
       {isPlatform && <NetworkConfigPanel />}
     </div>
   );

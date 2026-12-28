@@ -36,8 +36,8 @@ def donor_outreach_allowed(req: Request, cfg: NetworkConfig, now: datetime | Non
     return True, "ok"
 
 
-def invite_count_for_shortage(shortage: int) -> int:
-    return max(shortage * 3, shortage)
+def invite_count_for_shortage(shortage: int, per_unit: int) -> int:
+    return shortage * per_unit
 
 
 def within_donor_radius(distance: float, max_radius_km: float) -> bool:

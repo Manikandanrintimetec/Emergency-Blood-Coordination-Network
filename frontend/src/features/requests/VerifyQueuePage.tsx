@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../shared/api/client";
+import { formatDateTime } from "../../shared/date";
 
 type Pending = {
   id: number;
@@ -9,6 +10,7 @@ type Pending = {
   component: string;
   units_required: number;
   priority: string;
+  needed_by: string;
   notes?: string;
   patient_ref?: string;
 };
@@ -58,7 +60,7 @@ export function VerifyQueuePage() {
             <span className="pill">{r.priority}</span>
           </div>
           <p>
-            {r.units_required} {r.blood_group} {r.component}
+            {r.units_required} {r.blood_group} {r.component} · Needed by {formatDateTime(r.needed_by)}
           </p>
           <p className="page-sub">
             {r.patient_ref} · {r.notes}

@@ -214,6 +214,7 @@ def pending_public(
             "component": r.component,
             "units_required": r.units_required,
             "priority": r.priority,
+            "needed_by": r.needed_by,
             "notes": r.notes,
             "patient_ref": r.patient_ref,
         }

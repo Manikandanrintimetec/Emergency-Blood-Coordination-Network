@@ -64,7 +64,13 @@ CREATE TABLE network_config (
     hold_cutoff_before_needed_by_minutes INTEGER NOT NULL DEFAULT 0,
     donor_invite_timeout_hours  INTEGER NOT NULL DEFAULT 24,
     donor_max_radius_km         INTEGER NOT NULL DEFAULT 50,
-    temporary_deferral_days     INTEGER NOT NULL DEFAULT 90
+    temporary_deferral_days     INTEGER NOT NULL DEFAULT 90,
+    donor_invites_per_unit      INTEGER NOT NULL DEFAULT 3,
+    donor_max_invites_per_week  INTEGER NOT NULL DEFAULT 2,
+    donor_min_age               INTEGER NOT NULL DEFAULT 18,
+    donor_max_age               INTEGER NOT NULL DEFAULT 65,
+    donor_min_weight_kg         INTEGER NOT NULL DEFAULT 50,
+    donor_min_gap_days          INTEGER NOT NULL DEFAULT 90
 );
 
 CREATE TABLE users (

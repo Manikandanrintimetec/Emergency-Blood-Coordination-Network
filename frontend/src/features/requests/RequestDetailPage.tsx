@@ -5,6 +5,7 @@ import { api, getUser } from "../../shared/api/client";
 import { AWAITING_CLINICAL_RELEASE, releaseMessage, type ClinicalReleaseResult } from "../../shared/clinicalRelease";
 import { formatDateTime, utcOffsetMinutes } from "../../shared/date";
 import { PledgesPanel } from "./PledgesPanel";
+import { ReserveUnitPanel } from "./ReserveUnitPanel";
 
 type Offer = {
   id: number;
@@ -308,6 +309,10 @@ export function RequestDetailPage() {
         </table>
         </div>
       </div>
+
+      {isMO && canCancel && r.remaining_shortage > 0 && (
+        <ReserveUnitPanel requestId={r.id} bloodGroup={r.blood_group} component={r.component} />
+      )}
 
       {release.data && <p className="success" role="status">{releaseMessage(release.data)}</p>}
       <div className="row">

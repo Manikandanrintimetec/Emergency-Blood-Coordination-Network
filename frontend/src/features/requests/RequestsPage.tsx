@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getUser } from "../../shared/api/client";
-import { localInputValue, utcOffsetMinutes } from "../../shared/date";
+import { formatDateTime, localInputValue, utcOffsetMinutes } from "../../shared/date";
 
 type Draft = {
   blood_group: string;
@@ -67,6 +67,7 @@ export function RequestsPage() {
     notes: "Trauma case",
   });
   const [error, setError] = useState("");
+  const [reviewing, setReviewing] = useState(false);
   const [draftText, setDraftText] = useState("Need 4 AB plus red cells for surgery Friday morning");
 
   useEffect(() => {
@@ -93,7 +94,10 @@ export function RequestsPage() {
       setError("");
       window.location.href = `/requests/${data.id}`;
     },
-    onError: (e: Error) => setError(e.message),
+    onError: (e: Error) => {
+      setReviewing(false);
+      setError(e.message);
+    },
   });
 
   const fillDraft = useMutation({
@@ -102,7 +106,10 @@ export function RequestsPage() {
         method: "POST",
         body: JSON.stringify({ text: draftText, utc_offset_minutes: utcOffsetMinutes() }),
       }),
-    onSuccess: (draft) => setForm(draftToForm(draft)),
+    onSuccess: (draft) => {
+      setReviewing(false);
+      setForm(draftToForm(draft));
+    },
   });
 
   const [openedAt] = useState(() => Date.now());
@@ -118,7 +125,8 @@ export function RequestsPage() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    create.mutate();
+    setError("");
+    setReviewing(true);
   }
 
   return (
@@ -141,6 +149,26 @@ export function RequestsPage() {
       </div>
       <div className="panel">
         <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Create request</h2>
+        {reviewing ? (
+          <div role="region" aria-label="Review request">
+            <p>
+              <strong>
+                {form.units_required} {form.blood_group} {form.component}
+              </strong>{" "}
+              · {form.priority} · Needed by {formatDateTime(form.needed_by)}
+            </p>
+            {form.notes && <p className="page-sub">{form.notes}</p>}
+            <p className="page-sub">Confirming reserves matching own stock and alerts nearby hospitals for the rest.</p>
+            <div className="row">
+              <button className="btn primary" type="button" disabled={create.isPending} onClick={() => create.mutate()}>
+                Confirm and start search
+              </button>
+              <button className="btn" type="button" disabled={create.isPending} onClick={() => setReviewing(false)}>
+                Edit
+              </button>
+            </div>
+          </div>
+        ) : (
         <form className="form" onSubmit={onSubmit}>
           <label>
             Blood group
@@ -190,6 +218,7 @@ export function RequestsPage() {
               type="datetime-local"
               value={form.needed_by}
               onChange={(e) => setForm({ ...form, needed_by: e.target.value })}
+              required
             />
           </label>
           {tooSoonForDonors && (
@@ -207,10 +236,11 @@ export function RequestsPage() {
             <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </label>
           {error && <div className="error">{error}</div>}
-          <button className="btn primary" type="submit" disabled={create.isPending}>
-            Create and search
+          <button className="btn primary" type="submit">
+            Review request
           </button>
         </form>
+        )}
       </div>
       </>
       )}

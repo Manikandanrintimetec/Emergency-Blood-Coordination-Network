@@ -17,6 +17,7 @@ from app.core.enums import (
 )
 from app.models import (
     Appointment,
+    AuditLog,
     BloodUnit,
     Donation,
     Donor,
@@ -363,18 +364,37 @@ def _clearance_target(db: Session, user: User, unit: BloodUnit, request_id: int 
     return chosen
 
 
+def _cleared_since_last_test(db: Session, unit_code: str) -> bool:
+    """A unit quarantined again after clearance needs fresh results."""
+    last = (
+        db.query(AuditLog.action)
+        .filter(
+            AuditLog.entity_type == "blood_unit",
+            AuditLog.entity_id == unit_code,
+            AuditLog.action.in_(("unit.test_results", "unit.test_clearance")),
+        )
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    return last is not None and last[0] == "unit.test_clearance"
+
+
 def clear_unit_and_reserve(db: Session, user: User, unit_code: str, request_id: int | None = None) -> dict:
     unit = _unit_for_hospital(db, user, unit_code)
     if unit.status != UnitStatus.QUARANTINED.value:
         raise HTTPException(400, "Only quarantined units can be cleared")
+    if unit.expires_at < date.today():
+        raise HTTPException(400, "An expired unit cannot be cleared")
     latest = (
         db.query(UnitTestResult)
         .filter(UnitTestResult.unit_id == unit.id)
-        .order_by(UnitTestResult.created_at.desc())
+        .order_by(UnitTestResult.created_at.desc(), UnitTestResult.id.desc())
         .first()
     )
     if not latest or not (latest.grouping_ok and latest.infection_screen_ok):
         raise HTTPException(400, "Passing test results required")
+    if _cleared_since_last_test(db, unit_code):
+        raise HTTPException(400, "Record new test results before clearing this unit again")
 
     req = _clearance_target(db, user, unit, request_id)
     request_id = req.id if req else None

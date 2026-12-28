@@ -23,8 +23,8 @@ class DonorRegister(InputModel):
     password: str
     blood_group: BloodGroup
     home_pincode: str
-    age: int = Field(ge=18, le=65)
-    weight_kg: float = Field(ge=50)
+    age: int = Field(ge=1, le=120)
+    weight_kg: float = Field(gt=0, le=400)
     consent: bool
     last_donation_date: date | None = None
 
@@ -37,8 +37,8 @@ class DonorRegister(InputModel):
 class DonorProfileUpdate(InputModel):
     blood_group: BloodGroup | None = None
     home_pincode: str | None = None
-    age: int | None = Field(default=None, ge=18, le=65)
-    weight_kg: float | None = Field(default=None, ge=50)
+    age: int | None = Field(default=None, ge=1, le=120)
+    weight_kg: float | None = Field(default=None, gt=0, le=400)
     last_donation_date: date | None = None
     available: bool | None = None
 
@@ -125,7 +125,7 @@ def update_consent(
 def eligibility(db: Session = Depends(get_db), user: User = Depends(require_roles(RoleName.DONOR.value))):
     donor = donor_service.get_donor_for_user(db, user.id)
     deferral = donor_service.active_deferrals(db, donor.id).get(donor.id)
-    return donor_service.eligibility_precheck(donor, deferral)
+    return donor_service.eligibility_precheck(donor, deferral, get_or_create_config(db))
 
 
 @router.get("/donors/me/donations")

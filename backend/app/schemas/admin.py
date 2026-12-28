@@ -39,6 +39,10 @@ class HospitalProfileUpdate(BaseModel):
     is_blood_centre: bool | None = None
 
 
+class TrackingLinkReplace(InputModel):
+    public_code: str = Field(min_length=3, max_length=32)
+
+
 class StaffCreate(InputModel):
     email: str = Field(min_length=3, max_length=255, pattern=r"^\s*[^@\s]+@[^@\s]+\s*$")
     full_name: str = Field(min_length=1, max_length=255)
@@ -87,6 +91,12 @@ class NetworkConfigUpdate(BaseModel):
     donor_invite_timeout_hours: PositiveInt | None = None
     donor_max_radius_km: PositiveInt | None = None
     temporary_deferral_days: PositiveInt | None = None
+    donor_invites_per_unit: int | None = Field(default=None, ge=1, le=10)
+    donor_max_invites_per_week: int | None = Field(default=None, ge=1, le=10)
+    donor_min_age: int | None = Field(default=None, ge=18, le=100)
+    donor_max_age: int | None = Field(default=None, ge=18, le=100)
+    donor_min_weight_kg: int | None = Field(default=None, ge=30, le=200)
+    donor_min_gap_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class NetworkConfigOut(ORMModel):
@@ -108,3 +118,9 @@ class NetworkConfigOut(ORMModel):
     donor_invite_timeout_hours: int
     donor_max_radius_km: int
     temporary_deferral_days: int
+    donor_invites_per_unit: int
+    donor_max_invites_per_week: int
+    donor_min_age: int
+    donor_max_age: int
+    donor_min_weight_kg: int
+    donor_min_gap_days: int

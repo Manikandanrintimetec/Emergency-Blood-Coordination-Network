@@ -19,6 +19,12 @@ type NumberKey =
   | "donor_max_radius_km"
   | "donor_invite_timeout_hours"
   | "temporary_deferral_days"
+  | "donor_invites_per_unit"
+  | "donor_max_invites_per_week"
+  | "donor_min_age"
+  | "donor_max_age"
+  | "donor_min_weight_kg"
+  | "donor_min_gap_days"
   | "tracking_link_ttl_hours";
 
 type Config = Record<NumberKey, number> & { radius_ladder_km: string };
@@ -64,6 +70,17 @@ const GROUPS: { title: string; fields: [NumberKey, string][] }[] = [
       ["donor_max_radius_km", "Maximum distance (km)"],
       ["donor_invite_timeout_hours", "Invitation timeout (hours)"],
       ["temporary_deferral_days", "Temporary deferral (days)"],
+      ["donor_invites_per_unit", "Invitations per missing unit"],
+      ["donor_max_invites_per_week", "Invitations per donor each week"],
+    ],
+  },
+  {
+    title: "Donor eligibility",
+    fields: [
+      ["donor_min_age", "Minimum age"],
+      ["donor_max_age", "Maximum age"],
+      ["donor_min_weight_kg", "Minimum weight (kg)"],
+      ["donor_min_gap_days", "Gap between donations (days)"],
     ],
   },
   {

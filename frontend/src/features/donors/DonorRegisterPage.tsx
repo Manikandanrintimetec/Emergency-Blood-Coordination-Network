@@ -85,8 +85,7 @@ export function DonorRegisterPage() {
           Age
           <input
             type="number"
-            min={18}
-            max={65}
+            min={1}
             value={form.age}
             onChange={(e) => setForm({ ...form, age: Number(e.target.value) })}
             required
@@ -96,7 +95,8 @@ export function DonorRegisterPage() {
           Weight kg
           <input
             type="number"
-            min={50}
+            min={1}
+            step="any"
             value={form.weight_kg}
             onChange={(e) => setForm({ ...form, weight_kg: Number(e.target.value) })}
             required

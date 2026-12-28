@@ -59,6 +59,10 @@ def change_hospital_status(db: Session, actor: User, hospital_id: int, status: s
 
 def update_network_config(db: Session, actor: User, changes: dict) -> NetworkConfig:
     cfg = get_or_create_config(db)
+    min_age = changes.get("donor_min_age") or cfg.donor_min_age
+    max_age = changes.get("donor_max_age") or cfg.donor_max_age
+    if min_age > max_age:
+        raise HTTPException(400, "Minimum donor age cannot be above the maximum donor age")
     applied: dict[str, dict] = {}
     for key, value in changes.items():
         if value is None:

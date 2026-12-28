@@ -158,9 +158,9 @@ def start_donor_outreach(db: Session, req: Request, actor_id: int | None = None)
     deferrals = active_deferrals(db)
     eligible: list[tuple[float, Donor]] = []
     for donor in candidates:
-        if invite_counts[donor.id] >= 2:
+        if invite_counts[donor.id] >= cfg.donor_max_invites_per_week:
             continue
-        if not eligibility_precheck(donor, deferrals.get(donor.id))["eligible_for_invite"]:
+        if not eligibility_precheck(donor, deferrals.get(donor.id), cfg)["eligible_for_invite"]:
             continue
         exists = (
             db.query(DonorAlert)
@@ -183,7 +183,7 @@ def start_donor_outreach(db: Session, req: Request, actor_id: int | None = None)
         return []
     # Only top up to the target, so one decline replaces one donor.
     open_invites = open_invite_count(db, req.id)
-    missing = max(invite_count_for_shortage(gap) - open_invites, 0)
+    missing = max(invite_count_for_shortage(gap, cfg.donor_invites_per_unit) - open_invites, 0)
     need = min(missing, len(eligible))
     picked = [donor for _dist, donor in eligible[:need]]
     notifier = build_notifier(db)

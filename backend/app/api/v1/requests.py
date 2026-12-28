@@ -68,7 +68,10 @@ def get_request(
     req = request_service.get_request(db, request_id)
     if not _can_access_request(user, req.hospital_id):
         raise HTTPException(403, "Not your hospital request")
-    return serialize_request(req, db)
+    out = serialize_request(req, db)
+    if user.hospital_id != req.hospital_id:
+        out.notes = None
+    return out
 
 
 @router.post("/{request_id}/clinical-release/approve")

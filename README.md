@@ -28,6 +28,8 @@ API docs: http://127.0.0.1:8000/docs
 
 Settings live in `backend/.env` (never committed). The assistant works without a key using a local fallback. Set `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENAI_API_KEY` to use a hosted model, and `AI_PROVIDER` to choose one (`auto`, `gemini`, `groq`, `openai` or `local`). If the provider fails, the local fallback answers.
 
+Email notifications are only logged by default. Set `SMTP_HOST` and `SMTP_FROM`, plus `SMTP_USERNAME` and `SMTP_PASSWORD` if your server needs a login, to send real email after each change is saved.
+
 ### 3. Frontend
 
 ```powershell
@@ -76,7 +78,7 @@ Every demo account has its own random password. They are printed once by the see
 
 ## Demo flow
 
-1. Login as **Priya** → Requests → create critical AB+ RED_CELLS need (e.g. 6 units).
+1. Login as **Priya** → Requests → enter a critical AB+ RED_CELLS need (e.g. 6 units), review it and confirm.
 2. Own City Care unit reserves; nearby hospitals get offers.
 3. Login as **Harbor** / **Metro** → Offers → Accept (select units) or Reject.
 4. Back as Priya → Request detail shows Hospital responses + shortage.
@@ -84,7 +86,7 @@ Every demo account has its own random password. They are printed once by the see
 
 ### Family tracking
 
-A staff member issues a tracking link from the request page. The family opens `/track/<token>` without logging in and sees read-only status. Staff can replace or revoke the link.
+A staff member issues a tracking link from the request page. The family opens `/track/<token>` without logging in and sees read-only status. Staff can replace or revoke the link, and the platform admin can replace it by request code on the Admin page.
 
 ### Donor-second (planned / normal, needed_by ≥ 72h)
 
@@ -96,9 +98,13 @@ Only donors within `donor_max_radius_km` (50 km by default) of the requesting ho
 
 A donor deferred at screening is not invited again while the deferral lasts. A permanent deferral never ends; a temporary one lasts `temporary_deferral_days` (90 by default), which the platform admin can also change on the Admin page.
 
+Invitations per missing unit, the weekly invitation limit, and the donor age, weight and donation-gap limits are also Network config settings. Existing databases need `python -m alembic upgrade head` for these columns.
+
+Donation lab also lists other quarantined stock units for testing and clearance. A medical officer can reserve an available cleared unit from the request page.
+
 ### Admin and audit
 
-The platform admin onboards hospitals, creates each hospital's first admin from **Manage staff**, and edits every network setting on the Admin page. Hospital admins list their staff, edit roles, and deactivate or reactivate accounts. Admin changes and automatic expiries are written to the audit log, and hospital staff see the system events for their own hospital. Existing databases need `python -m alembic upgrade head` for the audit log's hospital column.
+The platform admin onboards hospitals, creates each hospital's first admin from **Manage staff**, and edits every network setting on the Admin page. Request notes stay hidden from the platform admin. Hospital admins list their staff, edit roles, and deactivate or reactivate accounts. Admin changes and automatic expiries are written to the audit log, and hospital staff see the system events for their own hospital. Existing databases need `python -m alembic upgrade head` for the audit log's hospital column.
 
 ### Reservations and donor check-in
 

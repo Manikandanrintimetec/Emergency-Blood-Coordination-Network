@@ -17,12 +17,14 @@ from app.schemas.admin import (
     StaffCreate,
     StaffOut,
     StaffUpdate,
+    TrackingLinkReplace,
 )
 from app.schemas.auth import PasswordReset
 from app.services import admin_service
 from app.services.audit_service import log_action
 from app.services.config_service import get_or_create_config
 from app.services.metrics_service import success_measures as build_measures
+from app.services.tracking_service import replace_link_for_code
 
 router = APIRouter(tags=["admin"])
 
@@ -231,6 +233,15 @@ def reset_my_staff_password(
     user: User = Depends(require_roles(RoleName.HOSPITAL_ADMIN.value)),
 ):
     return _staff_out(admin_service.reset_staff_password(db, user, user.hospital_id, staff_id, body.new_password))
+
+
+@router.post("/admin/tracking-links/replace")
+def replace_tracking_link(
+    body: TrackingLinkReplace,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
+):
+    return replace_link_for_code(db, user, body.public_code)
 
 
 @router.get("/admin/config", response_model=NetworkConfigOut)

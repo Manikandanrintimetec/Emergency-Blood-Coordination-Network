@@ -43,8 +43,22 @@ type AppointmentRow = {
   unit_status?: string | null;
 };
 
+type StockUnit = {
+  id: number;
+  unit_code: string;
+  blood_group: string;
+  component: string;
+  expires_at: string;
+  status: string;
+};
+
 export function DonationLabPage() {
   const qc = useQueryClient();
+  const units = useQuery({
+    queryKey: ["units"],
+    queryFn: () => api<StockUnit[]>("/api/v1/inventory/units"),
+    refetchInterval: 8000,
+  });
   const appointments = useQuery({
     queryKey: ["donation-appointments"],
     queryFn: () => api<AppointmentRow[]>("/api/v1/donations/appointments"),
@@ -73,6 +87,7 @@ export function DonationLabPage() {
       .then((data) => {
         setMessage(JSON.stringify(data));
         qc.invalidateQueries({ queryKey: ["donation-appointments"] });
+        qc.invalidateQueries({ queryKey: ["units"] });
       })
       .catch((e: Error) => setError(e.message));
   }
@@ -149,6 +164,8 @@ export function DonationLabPage() {
   }
 
   const selected = appointments.data?.find((a) => String(a.id) === appointmentId);
+  const donated = new Set((appointments.data || []).map((a) => a.unit_code));
+  const heldStock = (units.data || []).filter((u) => u.status === "Quarantined" && !donated.has(u.unit_code));
 
   return (
     <div>
@@ -284,6 +301,30 @@ export function DonationLabPage() {
         )}
       </div>
       <div className="panel">
+        <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Other quarantined units</h2>
+        <p className="page-sub">Stock on quality hold. Record test results, then a medical officer clears the unit.</p>
+        {units.isLoading && <p className="page-sub">Loading…</p>}
+        {units.isError && <p className="error">Could not load quarantined units.</p>}
+        {units.data && heldStock.length === 0 && <p className="page-sub">No other units are quarantined.</p>}
+        {heldStock.map((u) => (
+          <div className="row" key={u.id} style={{ justifyContent: "space-between", marginBottom: "0.5rem" }}>
+            <span>
+              <strong>{u.unit_code}</strong> · {u.blood_group} {u.component} · expires {u.expires_at}
+            </span>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                choose("");
+                setUnitCode(u.unit_code);
+              }}
+            >
+              {unitCode === u.unit_code ? "Selected" : "Select unit"}
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="panel">
         <form
           className="form"
           onSubmit={(e) => {
@@ -292,7 +333,7 @@ export function DonationLabPage() {
           }}
         >
           <label>
-            New unit code
+            Unit code
             <input value={unitCode} onChange={(e) => setUnitCode(e.target.value)} required={!!isOfficer} />
           </label>
           {isOfficer && (

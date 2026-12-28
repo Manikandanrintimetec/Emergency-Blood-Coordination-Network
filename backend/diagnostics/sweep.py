@@ -31,6 +31,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + (_tmp / "sweep.db").as_posix()
 os.environ["JWT_SECRET"] = "sweep-secret"
 os.environ["GROQ_API_KEY"] = ""
 os.environ["AI_PROVIDER"] = "local"
+os.environ["SMTP_HOST"] = ""
 
 from fastapi.routing import APIRoute  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

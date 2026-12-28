@@ -104,7 +104,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 
 | # | Tab | Do | Expected | Pass |
 |---|-----|----|----------|------|
-| 2.1 | A | Requests. Leave AB+, RED_CELLS, 6 units, critical. Click **Create and search** | Request page `REQ-1001` opens. Own unit `CC-2026-0142` is reserved. **Remaining shortage 5 of 6** | [ ] |
+| 2.1 | A | Requests. Leave AB+, RED_CELLS, 6 units, critical. Click **Review request**, check the summary, then **Confirm and start search** | Request page `REQ-1001` opens. Own unit `CC-2026-0142` is reserved. **Remaining shortage 5 of 6** | [ ] |
 | 2.2 | A | Read "Hospital responses" | Metro General and Harbor Blood Centre both listed, status **Open**, 10 km, wave 1 | [ ] |
 | 2.3 | B, C | Open **Offers** | Each sees `REQ-1001 from City Care Hospital`, "up to 5", a 5-minute expiry. The **Alerts** button shows a count | [ ] |
 | 2.4 | B | Click **Accept**. Tick all 3 units. **Lock selected units** | Offer disappears from the inbox | [ ] |
@@ -138,6 +138,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 | 2c.1 | A | Look for a release button | None. Only Dr. Rao's Clinical release page has **Approve release** | [ ] |
 | 2c.2 | D | Open a request that still has a shortage | It is not listed for release (release needs shortage 0) | [ ] |
 | 2c.3 | D | Clear a donor unit in Donation lab for a request, then approve that request's release | Release succeeds and an audit warning names the earlier step. The Audit row shows `same_person_accept_and_release: true` | [ ] |
+| 2c.4 | A, D | While a request has a shortage, add a matching unit in Inventory (A). In D open the request, choose the unit under **Reserve a cleared unit** and click **Reserve unit** | The unit is reserved and the shortage drops by one | [ ] |
 
 ---
 
@@ -147,10 +148,10 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 
 | # | Tab | Do | Expected | Pass |
 |---|-----|----|----------|------|
-| 3.1 | A | Requests. AB+, RED_CELLS, 2 units, priority **normal**, **Needed by** 4+ days from now. **Create and search** | Request created. Own stock reserved if any is left. Offers go to hospitals | [ ] |
+| 3.1 | A | Requests. AB+, RED_CELLS, 2 units, priority **normal**, **Needed by** 4+ days from now. **Review request**, then **Confirm and start search** | Request created. Own stock reserved if any is left. Offers go to hospitals | [ ] |
 | 3.2 | A | Click **Start donor outreach** while hospital offers are still Open | Refused: "Hospital search is still running" | [ ] |
 | 3.3 | B, C | Reject (or let expire) every offer. Repeat as the radius widens | Request page shows radius moving 10 → 25 → 50 → 100 km | [ ] |
-| 3.4 | A | When the search is exhausted, click **Start donor outreach** | Accepted. Donors are invited (up to 3 × the shortage, at most 2 invites per donor per week) | [ ] |
+| 3.4 | A | When the search is exhausted, click **Start donor outreach** | Accepted. Donors are invited (by default up to 3 × the shortage, at most 2 invites per donor per week; both are in Network config) | [ ] |
 | 3.5 | F | My donations | An invitation appears with **Accept and book** and **Decline** | [ ] |
 | 3.6 | F | Keep or change the **Blood centre**, pick a slot, click **Accept and book** | A confirmation shows the centre and time. The appointment is **not** counted as stock. A unit cleared at another centre gets a transfer to the requesting hospital | [ ] |
 | 3.7 | A | Donation lab. Click **Select** on the appointment in the list, or enter its appointment id. Fill in weight, pulse, blood pressure and temperature. Click **Check in** | `Checked in` with the measurements | [ ] |
@@ -167,6 +168,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 |---|-----|----|----------|------|
 | 3a.1 | A | Collect another donation. Set Grouping or Infection screen to **Fail**. Click **Record failed test** | Unit is **Discarded** and cannot be cleared | [ ] |
 | 3a.2 | A | Reload the request | Shortage is back up and the next donor wave can run | [ ] |
+| 3a.3 | A, D | Quarantine a stock unit in Inventory. Open Donation lab, click **Select unit** under **Other quarantined units**, record passing tests, then clear it in D | The unit becomes **Available**. A unit quarantined again needs new test results before it can be cleared | [ ] |
 
 ### 3b. Screening defers a donor
 
@@ -201,7 +203,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 | 4.1 | G | Open `/public/request`. Choose **City Care Hospital**, name, email, blood group AB+, 2 units, priority normal, a doctor note. **Submit for verification** | "Submitted `PUB-xxxx`. Status: Pending verification" and a tracking address | [ ] |
 | 4.2 | G | Open the tracking address | Shows the status and units counts only. No hospital name, patient name or unit codes | [ ] |
 | 4.3 | B | Open **Verify family** | Empty. Another hospital cannot see City Care's family requests | [ ] |
-| 4.4 | A | Open **Verify family** | The request shows with the family's name and doctor note | [ ] |
+| 4.4 | A | Open **Verify family** | The request shows with the family's name, needed-by time and doctor note | [ ] |
 | 4.5 | A | Click **Verify and search** | Request leaves the queue. Search starts | [ ] |
 | 4.6 | G | Reload the tracking page | Status **Searching**, `0 of 2 units` | [ ] |
 | 4.7 | G | Submit a second request (a fake one). In tab A type a **Reject reason** and click **Reject** | Request leaves the queue. Its tracking page shows status **Rejected** and no search ever starts | [ ] |
@@ -216,6 +218,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 | 4a.3 | A | Click **Revoke and replace link** | New address is shown | [ ] |
 | 4a.4 | G | Open the **old** address | Not found or expired, shows nothing | [ ] |
 | 4a.5 | G | Open the **new** address | Works | [ ] |
+| 4a.6 | E, G | On Admin, enter the request code under **Family tracking links** and click **Revoke and replace link** | A new address is shown. The previous address stops working | [ ] |
 
 The link expires 72 hours after it is issued.
 
@@ -248,6 +251,7 @@ The link expires 72 hours after it is issued.
 | 6.3c | New tab | Sign in as that hospital admin and open **Admin**. Add a staff member, use **Edit roles**, then **Deactivate** | The profile is prefilled, roles update, and the deactivated person cannot sign in. **Reactivate** restores access | [ ] |
 | 6.3d | New tab | As the hospital admin click **Reset password** for a staff member and save a new one. Sign in as that person and use **Change password** | The old password stops working after each change, and other open sessions are signed out | [ ] |
 | 6.4 | E | Change any value in **Network config**. **Save config** | Message "Network config saved." New requests use the new values | [ ] |
+| 6.4a | E, F | Change a value under **Donor eligibility** and save. Reload My donations in F | The eligibility check uses the new limit. Restore the default afterwards | [ ] |
 | 6.5 | A | Create a request so that Eastside gets an open offer. In tab E click **Suspend** on Eastside Medical | Eastside offer becomes **Cancelled**. The search resumes and widens | [ ] |
 | 6.6 | E | Open **Audit** | Rows for request create, offer accept, release approve, transfer dispatch/receive, tracking issue, donation steps, admin changes and expiries. The **By** column names the person, or **System** for automatic expiries | [ ] |
 
@@ -303,7 +307,7 @@ The link expires 72 hours after it is issued.
 |---|-----|----|----------|------|
 | 10.1 | A | Assistant. Type `which groups are short` | A short plain-English answer naming the short groups | [ ] |
 | 10.2 | A | Type `Need 4 AB plus red cells for surgery Friday morning` | A draft with **Review draft on Requests** | [ ] |
-| 10.3 | A | Click **Review draft on Requests** | Requests form is prefilled. Nothing is created until you click **Create and search** | [ ] |
+| 10.3 | A | Click **Review draft on Requests** | Requests form is prefilled. Nothing is created until you click **Review request** and **Confirm and start search** | [ ] |
 | 10.4 | A | Type `can you approve release for REQ-1001` | The assistant refuses. Only a medical officer approves | [ ] |
 | 10.5 | A | Type a question outside blood coordination | Turned away | [ ] |
 | 10.6 | A | On a request page click **Plain-English summary** | A short summary of status, shortage and any booked donors | [ ] |

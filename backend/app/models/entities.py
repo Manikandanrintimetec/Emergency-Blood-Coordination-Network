@@ -87,6 +87,12 @@ class NetworkConfig(Base):
     donor_invite_timeout_hours: Mapped[int] = mapped_column(Integer, default=24)
     donor_max_radius_km: Mapped[int] = mapped_column(Integer, default=50)
     temporary_deferral_days: Mapped[int] = mapped_column(Integer, default=90)
+    donor_invites_per_unit: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
+    donor_max_invites_per_week: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
+    donor_min_age: Mapped[int] = mapped_column(Integer, default=18, server_default="18")
+    donor_max_age: Mapped[int] = mapped_column(Integer, default=65, server_default="65")
+    donor_min_weight_kg: Mapped[int] = mapped_column(Integer, default=50, server_default="50")
+    donor_min_gap_days: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
 
 
 class BloodUnit(Base):

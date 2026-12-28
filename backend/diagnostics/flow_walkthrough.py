@@ -25,6 +25,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + (_tmp / "flow.db").as_posix()
 os.environ["JWT_SECRET"] = "flow-secret"
 os.environ["GROQ_API_KEY"] = ""
 os.environ["AI_PROVIDER"] = "local"
+os.environ["SMTP_HOST"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 
