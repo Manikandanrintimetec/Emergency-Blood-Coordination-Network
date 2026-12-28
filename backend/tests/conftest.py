@@ -9,6 +9,8 @@ from sqlalchemy.pool import StaticPool
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["GROQ_API_KEY"] = ""
+os.environ["AI_PROVIDER"] = "local"
+os.environ["SMTP_HOST"] = ""
 
 from app.core.enums import RoleName
 from app.core.security import hash_password

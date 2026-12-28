@@ -1,8 +1,9 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 from app.core.enums import BloodGroup, Component
+from app.rules.unit_status import manual_status_options
 from app.schemas.common import InputModel, ORMModel, ensure_not_past
 
 
@@ -24,7 +25,14 @@ class UnitOut(ORMModel):
     expires_at: date
     status: str
 
+    @computed_field
+    @property
+    def status_options(self) -> list[str]:
+        return manual_status_options(self.status, self.expires_at)
+
 
 class FreshnessOut(BaseModel):
     hospital_id: int
     stock_confirmed_at: datetime | None
+    warning_hours: int
+    exclude_hours: int

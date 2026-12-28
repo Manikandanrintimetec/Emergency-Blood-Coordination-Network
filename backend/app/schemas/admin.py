@@ -39,9 +39,13 @@ class HospitalProfileUpdate(BaseModel):
     is_blood_centre: bool | None = None
 
 
+class TrackingLinkReplace(InputModel):
+    public_code: str = Field(min_length=3, max_length=32)
+
+
 class StaffCreate(InputModel):
-    email: str
-    full_name: str
+    email: str = Field(min_length=3, max_length=255, pattern=r"^\s*[^@\s]+@[^@\s]+\s*$")
+    full_name: str = Field(min_length=1, max_length=255)
     password: str
     roles: list[RoleName] = Field(min_length=1)
 
@@ -49,6 +53,20 @@ class StaffCreate(InputModel):
     @classmethod
     def password_is_strong(cls, value: str) -> str:
         return validate_password_strength(value)
+
+
+class StaffUpdate(InputModel):
+    roles: list[RoleName] | None = Field(default=None, min_length=1)
+    is_active: bool | None = None
+
+
+class StaffOut(BaseModel):
+    id: int
+    email: str
+    full_name: str
+    hospital_id: int | None
+    roles: list[str]
+    is_active: bool
 
 
 PositiveInt = Annotated[int, Field(ge=1)]
@@ -71,6 +89,14 @@ class NetworkConfigUpdate(BaseModel):
     tracking_link_ttl_hours: PositiveInt | None = None
     hold_cutoff_before_needed_by_minutes: int | None = Field(default=None, ge=0)
     donor_invite_timeout_hours: PositiveInt | None = None
+    donor_max_radius_km: PositiveInt | None = None
+    temporary_deferral_days: PositiveInt | None = None
+    donor_invites_per_unit: int | None = Field(default=None, ge=1, le=10)
+    donor_max_invites_per_week: int | None = Field(default=None, ge=1, le=10)
+    donor_min_age: int | None = Field(default=None, ge=18, le=100)
+    donor_max_age: int | None = Field(default=None, ge=18, le=100)
+    donor_min_weight_kg: int | None = Field(default=None, ge=30, le=200)
+    donor_min_gap_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class NetworkConfigOut(ORMModel):
@@ -90,3 +116,11 @@ class NetworkConfigOut(ORMModel):
     tracking_link_ttl_hours: int
     hold_cutoff_before_needed_by_minutes: int
     donor_invite_timeout_hours: int
+    donor_max_radius_km: int
+    temporary_deferral_days: int
+    donor_invites_per_unit: int
+    donor_max_invites_per_week: int
+    donor_min_age: int
+    donor_max_age: int
+    donor_min_weight_kg: int
+    donor_min_gap_days: int

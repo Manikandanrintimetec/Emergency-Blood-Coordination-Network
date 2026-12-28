@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+
+from app.ai.base import staff_zone
 
 
 class StubAIAdapter:
-    def draft_request(self, free_text: str) -> dict:
+    def draft_request(self, free_text: str, utc_offset_minutes: int | None = None) -> dict:
         text = free_text.lower()
         groups = ["ab+", "ab-", "a+", "a-", "b+", "b-", "o+", "o-"]
         blood_group = "O+"
@@ -45,9 +47,10 @@ class StubAIAdapter:
         elif "urgent" in text:
             priority = "urgent"
 
-        needed_by = datetime.now(timezone.utc) + timedelta(days=2)
+        now = datetime.now(staff_zone(utc_offset_minutes))
+        needed_by = (now + timedelta(days=2)).replace(second=0, microsecond=0)
         if "friday" in text:
-            needed_by = datetime.now(timezone.utc) + timedelta(days=(4 - datetime.now().weekday()) % 7 or 7)
+            needed_by = now + timedelta(days=(4 - now.weekday()) % 7 or 7)
             needed_by = needed_by.replace(hour=7, minute=0, second=0, microsecond=0)
 
         return {
@@ -66,12 +69,20 @@ class StubAIAdapter:
         allocated = required - shortage
         radius = request_payload.get("current_radius_km", 0)
         status = request_payload.get("status", "")
-        return (
-            f"{allocated} of {required} units reserved. "
-            f"Hospital search radius {radius} km. Status: {status}."
-        )
+        parts = [f"{allocated} of {required} units reserved.", f"Hospital search radius {radius} km."]
+        for booking in request_payload.get("donor_bookings") or []:
+            count = booking["count"]
+            parts.append(f"{count} donor{'s' if count != 1 else ''} booked for {booking['day']}.")
+        testing = request_payload.get("donor_units_in_testing") or 0
+        if testing:
+            parts.append(f"{testing} donated unit{'s' if testing != 1 else ''} in testing.")
+        invited = request_payload.get("donors_invited") or 0
+        if invited:
+            parts.append(f"{invited} donor invitation{'s' if invited != 1 else ''} awaiting a reply.")
+        parts.append(f"Status: {status}.")
+        return " ".join(parts)
 
-    def interpret(self, message: str, context: str = "") -> dict:
+    def interpret(self, message: str, context: str = "", utc_offset_minutes: int | None = None) -> dict:
         """Answer a staff message. Never approves a clinical action."""
         del context
         text = message.lower().strip()
@@ -95,7 +106,7 @@ class StubAIAdapter:
         if any(word in text for word in ("summary", "shortage", "how many", "status of", "reserved")):
             return {"intent": "summary", "reply": ""}
         if self._is_draft(text):
-            draft = self.draft_request(message)
+            draft = self.draft_request(message, utc_offset_minutes)
             return {
                 "intent": "draft",
                 "reply": (
@@ -160,7 +171,7 @@ class StubAIAdapter:
             "These parts are not built: real SMS and OTP, compatible-group substitution, document upload, "
             "a lab-technician role, and a separate emergency-release record. "
             "Staff can issue a family tracking link on a request, and Donation lab can record a failed test. "
-            "Free-form questions use Groq only after GROQ_API_KEY is set in backend/.env. "
+            "Free-form questions use Gemini, Groq or OpenAI only after an API key is set in backend/.env. "
             "Until then I answer the network questions I know, and I turn away topics outside this system."
         )
 
@@ -209,11 +220,13 @@ class StubAIAdapter:
     def operational_insights(self, stats: dict) -> str:
         slow = stats.get("slowest_hospitals") or []
         short = stats.get("short_groups") or []
-        expiring = stats.get("expiring_unused", 0)
+        expired = stats.get("expired_unused", 0)
         slow_text = ", ".join(f"{row['name']} ({row['expired_offers']} expired)" for row in slow) or "none yet"
-        short_text = ", ".join(f"{row['blood_group']} short {row['shortage']}" for row in short) or "none open"
+        short_text = ", ".join(
+            f"{row['blood_group']} short {row['shortage']} across {row.get('requests', 1)} request(s)" for row in short
+        ) or "none open"
         return (
             f"Slowest responses: {slow_text}. "
             f"Groups running short: {short_text}. "
-            f"Available units expiring within 7 days: {expiring}."
+            f"Units expired unused: {expired}."
         )

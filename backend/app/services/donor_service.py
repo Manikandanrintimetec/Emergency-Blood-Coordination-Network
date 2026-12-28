@@ -5,10 +5,41 @@ from datetime import date, timedelta
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.enums import RoleName
+from app.core.enums import RoleName, ScreeningDecision
 from app.core.security import hash_password
-from app.models import Donation, Donor, User, UserRole
+from app.models import Appointment, Donation, Donor, DonorAlert, DonorScreening, NetworkConfig, User, UserRole
+from app.rules.donor_rules import deferral_reason
+from app.rules.pincode import donor_point, pincode_format_ok
 from app.services.audit_service import log_action
+from app.services.config_service import get_or_create_config
+
+
+def _checked_pincode(value: str) -> str:
+    pincode = value.strip()
+    if not pincode_format_ok(pincode):
+        raise HTTPException(400, "Enter a 6-digit PIN code")
+    if donor_point(pincode) is None:
+        raise HTTPException(400, "We could not find this PIN code. Check it and try again")
+    return pincode
+
+
+def _checked_last_donation(value: date | None, recorded: date | None = None) -> date | None:
+    if value is not None and value > date.today():
+        raise HTTPException(400, "Last donation date cannot be in the future")
+    # One day of slack covers the gap between the UTC collection time and the local date.
+    if recorded and (value is None or value < recorded - timedelta(days=1)):
+        raise HTTPException(400, f"A donation was recorded on {recorded.isoformat()}. Choose that date or later")
+    return value
+
+
+def _check_age(age: int, cfg: NetworkConfig) -> None:
+    if age < cfg.donor_min_age or age > cfg.donor_max_age:
+        raise HTTPException(400, f"Age must be between {cfg.donor_min_age} and {cfg.donor_max_age}")
+
+
+def _check_weight(weight_kg: float, cfg: NetworkConfig) -> None:
+    if weight_kg < cfg.donor_min_weight_kg:
+        raise HTTPException(400, f"Weight must be at least {cfg.donor_min_weight_kg} kg")
 
 
 def register_donor(
@@ -26,10 +57,11 @@ def register_donor(
 ) -> Donor:
     if not consent:
         raise HTTPException(400, "Consent is required")
-    if age < 18 or age > 65:
-        raise HTTPException(400, "Age must be between 18 and 65")
-    if weight_kg < 50:
-        raise HTTPException(400, "Weight must be at least 50 kg")
+    cfg = get_or_create_config(db)
+    _check_age(age, cfg)
+    _check_weight(weight_kg, cfg)
+    home_pincode = _checked_pincode(home_pincode)
+    last_donation_date = _checked_last_donation(last_donation_date)
     if db.query(User).filter(User.email == email.lower()).first():
         raise HTTPException(400, "Email already registered")
     user = User(
@@ -75,22 +107,26 @@ def update_donor_profile(
     weight_kg: float | None = None,
     last_donation_date: date | None = None,
     available: bool | None = None,
+    clear_last_donation: bool = False,
 ) -> Donor:
     donor = get_donor_for_user(db, user.id)
+    if home_pincode is not None:
+        home_pincode = _checked_pincode(home_pincode)
+    if (last_donation_date is not None or clear_last_donation) and last_donation_date != donor.last_donation_date:
+        history = donation_history(db, donor.id)
+        recorded = history[0].collected_at.date() if history else None
+        donor.last_donation_date = _checked_last_donation(last_donation_date, recorded)
     if blood_group is not None:
         donor.blood_group = blood_group
     if home_pincode is not None:
         donor.home_pincode = home_pincode
+    cfg = get_or_create_config(db)
     if age is not None:
-        if age < 18 or age > 65:
-            raise HTTPException(400, "Age must be between 18 and 65")
+        _check_age(age, cfg)
         donor.age = age
     if weight_kg is not None:
-        if weight_kg < 50:
-            raise HTTPException(400, "Weight must be at least 50 kg")
+        _check_weight(weight_kg, cfg)
         donor.weight_kg = weight_kg
-    if last_donation_date is not None:
-        donor.last_donation_date = last_donation_date
     if available is not None:
         donor.available = available
     db.commit()
@@ -98,33 +134,57 @@ def update_donor_profile(
     return donor
 
 
-def eligibility_precheck(donor: Donor) -> dict:
+def active_deferrals(db: Session, donor_id: int | None = None) -> dict[int, str]:
+    """Donors still held back by a screening deferral, with the reason."""
+    query = (
+        db.query(DonorAlert.donor_id, DonorScreening.decision, DonorScreening.created_at)
+        .join(Appointment, Appointment.donor_alert_id == DonorAlert.id)
+        .join(DonorScreening, DonorScreening.appointment_id == Appointment.id)
+        .filter(DonorScreening.decision != ScreeningDecision.ELIGIBLE.value)
+    )
+    if donor_id is not None:
+        query = query.filter(DonorAlert.donor_id == donor_id)
+    temporary_days = get_or_create_config(db).temporary_deferral_days
+    found: dict[int, str] = {}
+    for owner, decision, decided_at in query.order_by(DonorScreening.created_at):
+        reason = deferral_reason(decision, decided_at, temporary_days)
+        if reason and (owner not in found or decision == ScreeningDecision.PERMANENT_DEFERRAL.value):
+            found[owner] = reason
+    return found
+
+
+def eligibility_precheck(donor: Donor, deferral: str | None, cfg: NetworkConfig) -> dict:
     """Pre-check only — final eligibility is medical officer decision."""
     reasons: list[str] = []
     ok = True
+    if deferral:
+        ok = False
+        reasons.append(deferral)
     if not donor.available:
         ok = False
         reasons.append("Marked unavailable")
     if not donor.consent:
         ok = False
         reasons.append("Consent missing")
+    if donor_point(donor.home_pincode) is None:
+        ok = False
+        reasons.append("Update your PIN code so nearby hospitals can find you")
     if donor.age is None:
         ok = False
         reasons.append("Age not recorded")
-    elif donor.age < 18 or donor.age > 65:
+    elif donor.age < cfg.donor_min_age or donor.age > cfg.donor_max_age:
         ok = False
-        reasons.append("Age outside 18–65")
+        reasons.append(f"Age outside {cfg.donor_min_age}–{cfg.donor_max_age}")
     if donor.weight_kg is None:
         ok = False
         reasons.append("Weight not recorded")
-    elif donor.weight_kg < 50:
+    elif donor.weight_kg < cfg.donor_min_weight_kg:
         ok = False
-        reasons.append("Weight under 50 kg")
+        reasons.append(f"Weight under {cfg.donor_min_weight_kg} kg")
     if donor.last_donation_date:
-        # conservative 90-day gap for whole blood style MVP
-        if date.today() - donor.last_donation_date < timedelta(days=90):
+        if date.today() - donor.last_donation_date < timedelta(days=cfg.donor_min_gap_days):
             ok = False
-            reasons.append("Last donation within 90 days")
+            reasons.append(f"Last donation within {cfg.donor_min_gap_days} days")
     return {"eligible_for_invite": ok, "reasons": reasons}
 
 

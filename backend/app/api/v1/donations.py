@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Body, Depends
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_roles
@@ -12,9 +12,23 @@ from app.services import donation_testing_service
 router = APIRouter(tags=["donations"])
 
 
+class CheckInBody(BaseModel):
+    weight_kg: float = Field(ge=20, le=300)
+    systolic_bp: int = Field(ge=60, le=260)
+    diastolic_bp: int = Field(ge=30, le=160)
+    pulse_bpm: int = Field(ge=30, le=220)
+    temperature_c: float = Field(ge=30, le=45)
+
+    @model_validator(mode="after")
+    def systolic_above_diastolic(self):
+        if self.systolic_bp <= self.diastolic_bp:
+            raise ValueError("Systolic blood pressure must be higher than diastolic")
+        return self
+
+
 class ScreeningBody(InputModel):
-    questionnaire_complete: bool = True
-    identity_verified: bool = True
+    questionnaire_complete: bool
+    identity_verified: bool
     haemoglobin_g_dl: float = Field(gt=0, le=30)
     decision: ScreeningDecision
 
@@ -33,14 +47,28 @@ class ClearanceBody(BaseModel):
     request_id: int | None = None
 
 
+@router.get("/donations/appointments")
+def list_appointments(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.MEDICAL_OFFICER.value)),
+):
+    return donation_testing_service.list_appointments(db, user)
+
+
 @router.post("/donations/appointments/{appointment_id}/check-in")
 def check_in(
     appointment_id: int,
+    body: CheckInBody | None = Body(default=None),
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value)),
 ):
-    appointment = donation_testing_service.check_in(db, user, appointment_id)
-    return {"id": appointment.id, "status": appointment.status}
+    measurements = body.model_dump() if body else None
+    appointment = donation_testing_service.check_in(db, user, appointment_id, measurements)
+    return {
+        "id": appointment.id,
+        "status": appointment.status,
+        "measurements": donation_testing_service.checkin_measurements(appointment),
+    }
 
 
 @router.post("/donations/appointments/{appointment_id}/no-show")

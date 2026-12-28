@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StaffShell } from "./app/StaffShell";
 import { RequireAuth } from "./app/RequireAuth";
 import { LoginPage } from "./features/auth/LoginPage";
+import { AccountPage } from "./features/auth/AccountPage";
 import { DashboardPage } from "./features/dashboard/DashboardPage";
 import { InventoryPage } from "./features/inventory/InventoryPage";
 import { RequestsPage } from "./features/requests/RequestsPage";
@@ -37,6 +38,7 @@ export default function App() {
           <Route element={<RequireAuth />}>
             <Route element={<StaffShell />}>
               <Route path="/" element={<DashboardPage />} />
+              <Route path="/account" element={<AccountPage />} />
               <Route element={<RequireAuth roles={HOSPITAL_STAFF} />}>
                 <Route path="/inventory" element={<InventoryPage />} />
                 <Route path="/verify" element={<VerifyQueuePage />} />

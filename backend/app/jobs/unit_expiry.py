@@ -5,8 +5,9 @@ from datetime import date
 from app.core.enums import ReservationStatus, UnitStatus
 from app.db.session import SessionLocal
 from app.models import BloodUnit, Request, Reservation
-from app.services.escalation_service import start_hospital_search
-from app.services.request_service import recount_shortage
+from app.services.audit_service import log_action
+from app.services.request_service import resume_fulfilment
+from app.services.transfer_cleanup import fail_pending_transfer
 
 
 def expire_overdue_units(db, today: date | None = None) -> int:
@@ -23,6 +24,15 @@ def expire_overdue_units(db, today: date | None = None) -> int:
     for unit in units:
         was_reserved = unit.status == UnitStatus.RESERVED.value
         unit.status = UnitStatus.EXPIRED.value
+        log_action(
+            db,
+            actor_id=None,
+            action="unit.expire",
+            entity_type="blood_unit",
+            entity_id=unit.unit_code,
+            meta={"expires_at": unit.expires_at.isoformat()},
+            hospital_id=unit.hospital_id,
+        )
         if not was_reserved:
             continue
         reservation = (
@@ -32,14 +42,22 @@ def expire_overdue_units(db, today: date | None = None) -> int:
         )
         if reservation:
             reservation.status = ReservationStatus.EXPIRED.value
+            fail_pending_transfer(reservation)
+            log_action(
+                db,
+                actor_id=None,
+                action="reservation.expire",
+                entity_type="reservation",
+                entity_id=reservation.id,
+                meta={"request": reservation.request.public_code, "unit": unit.unit_code, "reason": "Unit expired"},
+                hospital_id=reservation.request.hospital_id,
+            )
             touched.add(reservation.request_id)
     for request_id in touched:
         req = db.query(Request).filter(Request.id == request_id).first()
         if not req:
             continue
-        recount_shortage(db, req)
-        if req.remaining_shortage > 0:
-            start_hospital_search(db, req)
+        resume_fulfilment(db, req)
     if units:
         db.commit()
     return len(units)

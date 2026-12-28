@@ -14,10 +14,13 @@ def log_action(
     entity_type: str,
     entity_id: str | int,
     meta: dict[str, Any] | None = None,
+    hospital_id: int | None = None,
 ) -> None:
+    """Record an action. Pass hospital_id for system actions so that hospital's staff can see them."""
     db.add(
         AuditLog(
             actor_id=actor_id,
+            hospital_id=hospital_id,
             action=action,
             entity_type=entity_type,
             entity_id=str(entity_id),

@@ -226,6 +226,94 @@ textarea {
   font-size: 0.9rem;
 }
 
+.success {
+  color: var(--ok);
+  font-size: 0.9rem;
+}
+
+.form label.check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--slate);
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.checks legend {
+  padding: 0;
+  margin-bottom: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.config-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.config-groups h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+.config-groups .form {
+  max-width: none;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.inline-select {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  background: #fff;
+  color: var(--slate);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.75rem;
+  margin: 0.9rem 0;
+}
+
+.stat {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.stat strong {
+  display: block;
+  color: var(--slate);
+  font-size: 1.35rem;
+}
+
+.measure-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.measure-grid input {
+  width: 100%;
+  min-width: 0;
+}
+
 .login-page {
   min-height: 100vh;
   display: grid;

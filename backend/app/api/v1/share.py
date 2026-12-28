@@ -1,124 +1,80 @@
-import hashlib
-import secrets
-
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_roles
 from app.core.enums import RoleName
 from app.db.session import get_db
-from app.models import Pledge, ShareLink, User
-from app.services.audit_service import log_action
-from app.services.request_service import get_request
+from app.models import Pledge, User
+from app.schemas.share import PledgeCreate, PledgePatch, PledgeReschedule
+from app.services import pledge_service
 
 router = APIRouter(tags=["share"])
 
-
-class PledgeCreate(BaseModel):
-    name: str
-    contact: str
-    blood_group: str | None = None
-
-
-class PledgePatch(BaseModel):
-    status: str
-    notes: str | None = None
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-def _mask(contact: str) -> str:
-    if len(contact) <= 4:
-        return "****"
-    return contact[:2] + "***" + contact[-2:]
+_staff = require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.HOSPITAL_ADMIN.value)
 
 
 @router.post("/requests/{request_id}/share")
-def enable_share(
-    request_id: int,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.HOSPITAL_ADMIN.value)),
-):
-    req = get_request(db, request_id)
-    if req.hospital_id != user.hospital_id:
-        raise HTTPException(403, "Not your hospital request")
-    raw = secrets.token_urlsafe(20)
-    link = ShareLink(request_id=req.id, token_hash=_hash(raw), enabled=True)
-    db.add(link)
-    log_action(db, actor_id=user.id, action="share.enable", entity_type="request", entity_id=req.public_code)
-    db.commit()
-    return {"share_token": raw, "note": "Pledges are not stock"}
+def enable_share(request_id: int, db: Session = Depends(get_db), user: User = Depends(_staff)):
+    return pledge_service.enable_share_link(db, user, request_id)
 
 
 @router.get("/requests/{request_id}/pledges")
-def list_pledges(
-    request_id: int,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.HOSPITAL_ADMIN.value)),
-):
-    req = get_request(db, request_id)
-    if req.hospital_id != user.hospital_id:
-        raise HTTPException(403, "Not your hospital request")
-    rows = (
-        db.query(Pledge)
-        .join(ShareLink, Pledge.share_link_id == ShareLink.id)
-        .filter(ShareLink.request_id == req.id)
-        .order_by(Pledge.created_at.desc())
-        .all()
-    )
-    return [
-        {
-            "id": pledge.id,
-            "name": pledge.name,
-            "contact_masked": pledge.contact_masked,
-            "blood_group": pledge.blood_group,
-            "status": pledge.status,
-            "notes": pledge.notes,
-        }
-        for pledge in rows
-    ]
+def list_pledges(request_id: int, db: Session = Depends(get_db), user: User = Depends(_staff)):
+    return pledge_service.list_pledges(db, user, request_id)
+
+
+@router.get("/requests/{request_id}/pledges/scheduling")
+def pledge_scheduling(request_id: int, db: Session = Depends(get_db), user: User = Depends(_staff)):
+    return pledge_service.scheduling_options(db, user, request_id)
+
+
+@router.get("/share/{token}")
+def share_details(token: str, db: Session = Depends(get_db)):
+    return pledge_service.share_details(db, token)
 
 
 @router.post("/share/{token}/pledges")
 def create_pledge(token: str, body: PledgeCreate, db: Session = Depends(get_db)):
-    link = db.query(ShareLink).filter(ShareLink.token_hash == _hash(token), ShareLink.enabled.is_(True)).first()
-    if not link:
-        raise HTTPException(404, "Share link not found")
-    pledge = Pledge(
-        share_link_id=link.id,
-        name=body.name,
-        contact_masked=_mask(body.contact),
-        blood_group=body.blood_group,
-        status="pledged",
+    pledge = pledge_service.create_pledge(
+        db, token, name=body.name, contact=body.contact, blood_group=body.blood_group, consent=body.consent
     )
-    db.add(pledge)
-    db.commit()
-    db.refresh(pledge)
     return {"id": pledge.id, "status": pledge.status, "note": "Pledge is not usable stock"}
 
 
+@router.post("/pledges/{pledge_id}/contact")
+def reveal_contact(pledge_id: int, db: Session = Depends(get_db), user: User = Depends(_staff)):
+    return {"contact": pledge_service.reveal_pledge_contact(db, user, pledge_id)}
+
+
 @router.patch("/pledges/{pledge_id}")
-def patch_pledge(
-    pledge_id: int,
-    body: PledgePatch,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.HOSPITAL_ADMIN.value)),
+def patch_pledge(pledge_id: int, body: PledgePatch, db: Session = Depends(get_db), user: User = Depends(_staff)):
+    pledge = pledge_service.update_pledge(
+        db,
+        user,
+        pledge_id,
+        status=body.status,
+        notes=body.notes,
+        slot_at=body.slot_at,
+        blood_centre_id=body.blood_centre_id,
+    )
+    return _pledge_state(pledge)
+
+
+@router.patch("/pledges/{pledge_id}/appointment")
+def reschedule_pledge(
+    pledge_id: int, body: PledgeReschedule, db: Session = Depends(get_db), user: User = Depends(_staff)
 ):
-    pledge = db.query(Pledge).filter(Pledge.id == pledge_id).first()
-    if not pledge:
-        raise HTTPException(404, "Pledge not found")
-    link = db.query(ShareLink).filter(ShareLink.id == pledge.share_link_id).first()
-    if not link:
-        raise HTTPException(404, "Pledge not found")
-    req = get_request(db, link.request_id)
-    if req.hospital_id != user.hospital_id:
-        raise HTTPException(403, "Not your hospital request")
-    pledge.status = body.status
-    if body.notes is not None:
-        pledge.notes = body.notes
-    log_action(db, actor_id=user.id, action="pledge.update", entity_type="pledge", entity_id=pledge.id)
-    db.commit()
-    return {"id": pledge.id, "status": pledge.status}
+    return _pledge_state(
+        pledge_service.reschedule_pledge(
+            db, user, pledge_id, slot_at=body.slot_at, blood_centre_id=body.blood_centre_id
+        )
+    )
+
+
+@router.post("/pledges/{pledge_id}/appointment/cancel")
+def cancel_pledge_appointment(pledge_id: int, db: Session = Depends(get_db), user: User = Depends(_staff)):
+    return _pledge_state(pledge_service.cancel_pledge_appointment(db, user, pledge_id))
+
+
+def _pledge_state(pledge: Pledge) -> dict:
+    return {"id": pledge.id, "status": pledge.status, "appointment_id": pledge.appointment_id}

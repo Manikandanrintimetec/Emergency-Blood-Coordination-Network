@@ -62,7 +62,15 @@ CREATE TABLE network_config (
     donor_lead_time_hours       INTEGER NOT NULL DEFAULT 72,
     tracking_link_ttl_hours     INTEGER NOT NULL DEFAULT 72,
     hold_cutoff_before_needed_by_minutes INTEGER NOT NULL DEFAULT 0,
-    donor_invite_timeout_hours  INTEGER NOT NULL DEFAULT 24
+    donor_invite_timeout_hours  INTEGER NOT NULL DEFAULT 24,
+    donor_max_radius_km         INTEGER NOT NULL DEFAULT 50,
+    temporary_deferral_days     INTEGER NOT NULL DEFAULT 90,
+    donor_invites_per_unit      INTEGER NOT NULL DEFAULT 3,
+    donor_max_invites_per_week  INTEGER NOT NULL DEFAULT 2,
+    donor_min_age               INTEGER NOT NULL DEFAULT 18,
+    donor_max_age               INTEGER NOT NULL DEFAULT 65,
+    donor_min_weight_kg         INTEGER NOT NULL DEFAULT 50,
+    donor_min_gap_days          INTEGER NOT NULL DEFAULT 90
 );
 
 CREATE TABLE users (
@@ -120,6 +128,8 @@ CREATE TABLE requests (
     contact_phone         VARCHAR(32),
     is_public_submission  BOOLEAN NOT NULL DEFAULT FALSE,
     status_changed_at     TIMESTAMPTZ,
+    fully_allocated_at    TIMESTAMPTZ,
+    family_calls          INTEGER NOT NULL DEFAULT 0,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX ix_requests_public_code ON requests (public_code);
@@ -190,7 +200,12 @@ CREATE TABLE donation_appointments (
     donor_alert_id   INTEGER NOT NULL REFERENCES donor_alerts(id),
     blood_centre_id  INTEGER NOT NULL REFERENCES hospitals(id),
     slot_at          TIMESTAMPTZ NOT NULL,
-    status           VARCHAR(32) NOT NULL DEFAULT 'Booked'
+    status           VARCHAR(32) NOT NULL DEFAULT 'Booked',
+    weight_kg        DOUBLE PRECISION,
+    systolic_bp      INTEGER,
+    diastolic_bp     INTEGER,
+    pulse_bpm        INTEGER,
+    temperature_c    DOUBLE PRECISION
 );
 
 CREATE TABLE donor_screenings (
@@ -244,18 +259,21 @@ CREATE TABLE notifications (
 CREATE TABLE audit_logs (
     id           SERIAL PRIMARY KEY,
     actor_id     INTEGER REFERENCES users(id),
+    hospital_id  INTEGER REFERENCES hospitals(id),
     action       VARCHAR(128) NOT NULL,
     entity_type  VARCHAR(64) NOT NULL,
     entity_id    VARCHAR(64) NOT NULL,
     meta_json    TEXT,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX ix_audit_logs_hospital_id ON audit_logs (hospital_id);
 
 CREATE TABLE share_links (
     id          SERIAL PRIMARY KEY,
     request_id  INTEGER NOT NULL REFERENCES requests(id),
     token_hash  VARCHAR(128) NOT NULL UNIQUE,
     enabled     BOOLEAN NOT NULL DEFAULT TRUE,
+    expires_at  TIMESTAMPTZ,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -264,9 +282,11 @@ CREATE TABLE pledges (
     share_link_id   INTEGER NOT NULL REFERENCES share_links(id),
     name            VARCHAR(128) NOT NULL,
     contact_masked  VARCHAR(64) NOT NULL,
+    contact_encrypted TEXT,
     blood_group     VARCHAR(8),
     status          VARCHAR(32) NOT NULL DEFAULT 'pledged',
     notes           TEXT,
+    appointment_id  INTEGER REFERENCES donation_appointments(id),
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -291,14 +311,16 @@ INSERT INTO network_config (
     hold_critical_minutes, hold_urgent_minutes, hold_normal_minutes,
     stale_stock_warning_hours, stale_stock_exclude_hours,
     donor_lead_time_hours, tracking_link_ttl_hours,
-    hold_cutoff_before_needed_by_minutes, donor_invite_timeout_hours
+    hold_cutoff_before_needed_by_minutes, donor_invite_timeout_hours, donor_max_radius_km,
+    temporary_deferral_days
 ) VALUES (
     1, 5, 3, '10,25,50,100', 100,
     5, 15, 45,
     20, 45, 240,
     12, 72,
     72, 72,
-    0, 24
+    0, 24, 50,
+    90
 );
 
 -- ---------------------------------------------------------------------------

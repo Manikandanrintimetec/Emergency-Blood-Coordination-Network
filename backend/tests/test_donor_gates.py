@@ -49,7 +49,7 @@ def test_young_donor_is_not_eligible(db_session):
     donor = db_session.query(Donor).first()
     donor.age = 16
     donor.weight_kg = 60
-    result = eligibility_precheck(donor)
+    result = eligibility_precheck(donor, None, get_or_create_config(db_session))
     assert result["eligible_for_invite"] is False
 
 

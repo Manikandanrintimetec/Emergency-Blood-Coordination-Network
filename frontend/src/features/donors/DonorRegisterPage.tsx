@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, setAuth, type LoginResponse } from "../../shared/api/client";
+import { todayIso } from "../../shared/date";
 
 export function DonorRegisterPage() {
   const nav = useNavigate();
@@ -12,6 +13,7 @@ export function DonorRegisterPage() {
     home_pincode: "600040",
     age: 30,
     weight_kg: 60,
+    last_donation_date: "",
     consent: false,
   });
   const [error, setError] = useState("");
@@ -20,7 +22,10 @@ export function DonorRegisterPage() {
     e.preventDefault();
     setError("");
     try {
-      await api("/api/v1/donors/register", { method: "POST", body: JSON.stringify(form) });
+      await api("/api/v1/donors/register", {
+        method: "POST",
+        body: JSON.stringify({ ...form, last_donation_date: form.last_donation_date || null }),
+      });
       const session = await api<LoginResponse>("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({ email: form.email, password: form.password }),
@@ -68,14 +73,19 @@ export function DonorRegisterPage() {
         </label>
         <label>
           Home PIN code
-          <input value={form.home_pincode} onChange={(e) => setForm({ ...form, home_pincode: e.target.value })} />
+          <input
+            value={form.home_pincode}
+            inputMode="numeric"
+            maxLength={6}
+            required
+            onChange={(e) => setForm({ ...form, home_pincode: e.target.value.replace(/\D/g, "") })}
+          />
         </label>
         <label>
           Age
           <input
             type="number"
-            min={18}
-            max={65}
+            min={1}
             value={form.age}
             onChange={(e) => setForm({ ...form, age: Number(e.target.value) })}
             required
@@ -85,10 +95,20 @@ export function DonorRegisterPage() {
           Weight kg
           <input
             type="number"
-            min={50}
+            min={1}
+            step="any"
             value={form.weight_kg}
             onChange={(e) => setForm({ ...form, weight_kg: Number(e.target.value) })}
             required
+          />
+        </label>
+        <label>
+          Last donation date (optional)
+          <input
+            type="date"
+            max={todayIso()}
+            value={form.last_donation_date}
+            onChange={(e) => setForm({ ...form, last_donation_date: e.target.value })}
           />
         </label>
         <label className="row">

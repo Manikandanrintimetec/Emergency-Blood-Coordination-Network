@@ -9,6 +9,7 @@ from app.models import User
 from app.schemas.requests import RequestCreate, RequestOut, ReservationCreate
 from app.services import release_transfer_service, request_service
 from app.services.audit_service import log_action
+from app.services.metrics_service import record_family_call
 from app.services.tracking_service import active_tracking_link, issue_tracking_link, revoke_active_links
 
 router = APIRouter(prefix="/requests", tags=["requests"])
@@ -67,7 +68,10 @@ def get_request(
     req = request_service.get_request(db, request_id)
     if not _can_access_request(user, req.hospital_id):
         raise HTTPException(403, "Not your hospital request")
-    return serialize_request(req, db)
+    out = serialize_request(req, db)
+    if user.hospital_id != req.hospital_id:
+        out.notes = None
+    return out
 
 
 @router.post("/{request_id}/clinical-release/approve")
@@ -91,6 +95,16 @@ def reserve_cleared_unit(
     return reserve_available_unit(db, user, request_id, body.unit_code)
 
 
+@router.post("/{request_id}/reservations/{reservation_id}/cancel", response_model=RequestOut)
+def cancel_reservation(
+    request_id: int,
+    reservation_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.HOSPITAL_ADMIN.value)),
+):
+    return serialize_request(request_service.cancel_reservation(db, user, request_id, reservation_id), db)
+
+
 @router.post("/{request_id}/cancel")
 def cancel_request(
     request_id: int,
@@ -105,6 +119,15 @@ def _can_access_request(user: User, hospital_id: int) -> bool:
     if RoleName.PLATFORM_ADMIN.value in roles:
         return True
     return user.hospital_id == hospital_id
+
+
+@router.post("/{request_id}/family-calls", response_model=RequestOut)
+def log_family_call(
+    request_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.HOSPITAL_ADMIN.value)),
+):
+    return serialize_request(record_family_call(db, user, request_id), db)
 
 
 @router.post("/{request_id}/tracking-link")

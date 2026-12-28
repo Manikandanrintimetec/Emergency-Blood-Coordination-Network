@@ -1,30 +1,47 @@
-"""Approximate a donor from a PIN prefix. Coordinates are rounded; exact location is never returned."""
+"""Approximate a donor from a PIN code. Coordinates are rounded; exact location is never returned."""
+
+import csv
+import re
+from functools import lru_cache
+from pathlib import Path
 
 from app.rules.geo import haversine_km
 
-# First 3 digits → rounded lat/long. Enough for MVP ranking, not a live location.
-_PREFIX: dict[str, tuple[float, float]] = {
-    "600": (13.08, 80.27),
-    "601": (13.14, 80.03),
-    "602": (13.10, 79.90),
-    "603": (12.68, 79.98),
-    "560": (12.97, 77.59),
-    "500": (17.39, 78.49),
-    "400": (19.08, 72.88),
-    "110": (28.61, 77.21),
-    "700": (22.57, 88.36),
-    "411": (18.52, 73.86),
-}
+_DATA = Path(__file__).with_name("pincodes.csv")
+_FORMAT = re.compile(r"[1-9][0-9]{5}")
+
+Point = tuple[float, float]
 
 
-def donor_point(pincode: str) -> tuple[float, float] | None:
-    digits = "".join(ch for ch in (pincode or "") if ch.isdigit())
-    if len(digits) < 3:
+@lru_cache(maxsize=1)
+def _tables() -> tuple[dict[str, Point], dict[str, Point]]:
+    exact: dict[str, Point] = {}
+    areas: dict[str, list[Point]] = {}
+    with _DATA.open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            point = (float(row["latitude"]), float(row["longitude"]))
+            exact[row["pincode"]] = point
+            areas.setdefault(row["pincode"][:3], []).append(point)
+    fallback = {
+        prefix: (
+            round(sum(lat for lat, _ in points) / len(points), 3),
+            round(sum(lon for _, lon in points) / len(points), 3),
+        )
+        for prefix, points in areas.items()
+    }
+    return exact, fallback
+
+
+def pincode_format_ok(pincode: str | None) -> bool:
+    return bool(_FORMAT.fullmatch((pincode or "").strip()))
+
+
+def donor_point(pincode: str) -> Point | None:
+    if not pincode_format_ok(pincode):
         return None
-    hit = _PREFIX.get(digits[:3])
-    if not hit:
-        return None
-    return round(hit[0], 2), round(hit[1], 2)
+    code = pincode.strip()
+    exact, fallback = _tables()
+    return exact.get(code) or fallback.get(code[:3])
 
 
 def distance_km(hospital_lat: float, hospital_lon: float, pincode: str) -> float:

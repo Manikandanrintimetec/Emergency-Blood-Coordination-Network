@@ -26,7 +26,9 @@ uvicorn app.main:app --reload --port 8000
 
 API docs: http://127.0.0.1:8000/docs
 
-Settings live in `backend/.env` (never committed). The assistant works without a key using a local fallback; set `GROQ_API_KEY` to use Groq.
+Settings live in `backend/.env` (never committed). The assistant works without a key using a local fallback. Set `GEMINI_API_KEY`, `GROQ_API_KEY` or `OPENAI_API_KEY` to use a hosted model, and `AI_PROVIDER` to choose one (`auto`, `gemini`, `groq`, `openai` or `local`). If the provider fails, the local fallback answers.
+
+Email notifications are only logged by default. Set `SMTP_HOST` and `SMTP_FROM`, plus `SMTP_USERNAME` and `SMTP_PASSWORD` if your server needs a login, to send real email after each change is saved.
 
 ### 3. Frontend
 
@@ -57,24 +59,57 @@ Every demo account has its own random password. They are printed once by the see
 | rao@citycare.test | City Care medical officer (clinical release) |
 | admin@citycare.test | City Care hospital admin |
 | officer@harbor.test | Harbor officer (accept/reject offers) |
+| doc@harbor.test | Harbor medical officer (clinical release) |
+| admin@harbor.test | Harbor hospital admin |
 | officer@metro.test | Metro officer (accept/reject offers) |
+| doc@metro.test | Metro medical officer (clinical release) |
+| admin@metro.test | Metro hospital admin |
+| officer@eastside.test | Eastside officer (accept/reject offers) |
+| doc@eastside.test | Eastside medical officer (clinical release) |
+| admin@eastside.test | Eastside hospital admin |
+| officer@northline.test | Northline officer (accept/reject offers) |
+| doc@northline.test | Northline medical officer (clinical release) |
+| admin@northline.test | Northline hospital admin |
+| officer@lakeview.test | Lakeview officer (accept/reject offers) |
+| doc@lakeview.test | Lakeview medical officer (clinical release) |
+| admin@lakeview.test | Lakeview hospital admin |
 | admin@ebcn.test | Platform admin |
 | donor.ab@ebcn.test | Donor |
 
 ## Demo flow
 
-1. Login as **Priya** → Requests → create critical AB+ RED_CELLS need (e.g. 6 units).
+1. Login as **Priya** → Requests → enter a critical AB+ RED_CELLS need (e.g. 6 units), review it and confirm.
 2. Own City Care unit reserves; nearby hospitals get offers.
 3. Login as **Harbor** / **Metro** → Offers → Accept (select units) or Reject.
 4. Back as Priya → Request detail shows Hospital responses + shortage.
-5. When shortage is 0, login as **Dr. Rao** → open request → Approve clinical release.
+5. When shortage is 0, the request is **Awaiting clinical release**. Login as the **requesting hospital medical officer** → Clinical release → Approve release. City Care uses Dr. Rao. The request then becomes **Released for dispatch**. Existing databases need `python -m alembic upgrade head` for these statuses.
 
 ### Family tracking
 
-A staff member issues a tracking link from the request page. The family opens `/track/<token>` without logging in and sees read-only status. Staff can replace or revoke the link.
+A staff member issues a tracking link from the request page. The family opens `/track/<token>` without logging in and sees read-only status. Staff can replace or revoke the link, and the platform admin can replace it by request code on the Admin page.
 
 ### Donor-second (planned / normal, needed_by ≥ 72h)
 
 1. Create a **normal** request with `needed_by` several days out; let hospital search exhaust or call `POST /api/v1/requests/{id}/donor-outreach`.
 2. Login as `donor.ab@ebcn.test` → accept invitation + book slot.
 3. Officer collects → unit Quarantined; MO records tests + clearance → reserve to request.
+
+Only donors within `donor_max_radius_km` (50 km by default) of the requesting hospital are invited. The platform admin can change this on the Admin page. Existing databases need `python -m alembic upgrade head` to add the column.
+
+A donor deferred at screening is not invited again while the deferral lasts. A permanent deferral never ends; a temporary one lasts `temporary_deferral_days` (90 by default), which the platform admin can also change on the Admin page.
+
+Invitations per missing unit, the weekly invitation limit, and the donor age, weight and donation-gap limits are also Network config settings. Existing databases need `python -m alembic upgrade head` for these columns.
+
+Donation lab also lists other quarantined stock units for testing and clearance. A medical officer can reserve an available cleared unit from the request page.
+
+### Admin and audit
+
+The platform admin onboards hospitals, creates each hospital's first admin from **Manage staff**, and edits every network setting on the Admin page. Request notes stay hidden from the platform admin. Hospital admins list their staff, edit roles, and deactivate or reactivate accounts. Admin changes and automatic expiries are written to the audit log, and hospital staff see the system events for their own hospital. Existing databases need `python -m alembic upgrade head` for the audit log's hospital column.
+
+### Reservations and donor check-in
+
+Staff can cancel a single reservation before clinical release, and the search for a replacement resumes. Donors can record their last donation date and withdraw consent, which closes their open invitations and booked appointments. Check-in stores weight, blood pressure, pulse and temperature for the medical officer, and an eligible screening needs a completed questionnaire. Existing databases need `python -m alembic upgrade head` for the check-in columns.
+
+### PIN code data
+
+`backend/app/rules/pincodes.csv` holds one approximate point per Indian PIN code. It is derived from the [All India Pincode Directory](https://www.data.gov.in/resource/all-india-pincode-directory-till-last-month) published by the Department of Posts on data.gov.in, with gaps filled from [GeoNames](https://www.geonames.org) postal code data (CC BY 4.0).

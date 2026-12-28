@@ -66,10 +66,10 @@ def test_available_unit_past_expiry_is_marked_expired(client, db_session):
 def test_expired_hold_updates_family_tracking_status(client, db_session, monkeypatch):
     priya = staff(client, "priya@citycare.test")
     req = new_request(client, priya, units=1, priority="critical")
-    assert req["status"] == "Fully allocated"
+    assert req["status"] == "Awaiting clinical release"
     token = client.post(f"{API}/requests/{req['id']}/tracking-link", headers=priya).json()["tracking_token"]
     before = client.get(f"{API}/track/{token}").json()
-    assert before["status"] == "Fully allocated"
+    assert before["status"] == "Awaiting clinical release"
     assert before["units_allocated"] == 1
 
     for reservation in db_session.query(Reservation).filter(Reservation.request_id == req["id"]).all():

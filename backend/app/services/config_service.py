@@ -13,4 +13,12 @@ def get_or_create_config(db: Session) -> NetworkConfig:
 
 
 def radius_ladder(cfg: NetworkConfig) -> list[int]:
-    return [int(x.strip()) for x in cfg.radius_ladder_km.split(",") if x.strip()]
+    """Search steps, never beyond the configured maximum radius."""
+    steps = [int(x.strip()) for x in cfg.radius_ladder_km.split(",") if x.strip()]
+    limit = cfg.max_radius_km
+    if not limit or not any(step > limit for step in steps):
+        return steps
+    capped = [step for step in steps if step <= limit]
+    if not capped or capped[-1] < limit:
+        capped.append(limit)
+    return capped

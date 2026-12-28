@@ -5,9 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import require_roles
 from app.core.enums import HospitalStatus, RoleName
-from app.core.security import hash_password
 from app.db.session import get_db
-from app.models import Hospital, User, UserRole
+from app.models import Hospital, User
 from app.schemas.admin import (
     HospitalCreate,
     HospitalOut,
@@ -16,18 +15,29 @@ from app.schemas.admin import (
     NetworkConfigOut,
     NetworkConfigUpdate,
     StaffCreate,
+    StaffOut,
+    StaffUpdate,
+    TrackingLinkReplace,
 )
+from app.schemas.auth import PasswordReset
+from app.services import admin_service
 from app.services.audit_service import log_action
 from app.services.config_service import get_or_create_config
 from app.services.metrics_service import success_measures as build_measures
+from app.services.tracking_service import replace_link_for_code
 
 router = APIRouter(tags=["admin"])
 
-HOSPITAL_STAFF_ROLES = {
-    RoleName.BLOOD_BANK_OFFICER.value,
-    RoleName.MEDICAL_OFFICER.value,
-    RoleName.HOSPITAL_ADMIN.value,
-}
+
+def _staff_out(staff: User) -> StaffOut:
+    return StaffOut(
+        id=staff.id,
+        email=staff.email,
+        full_name=staff.full_name,
+        hospital_id=staff.hospital_id,
+        roles=admin_service.role_names(staff),
+        is_active=staff.is_active,
+    )
 
 
 @router.get("/admin/hospitals", response_model=list[HospitalOut])
@@ -70,17 +80,56 @@ def update_status(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
 ):
-    h = db.query(Hospital).filter(Hospital.id == hospital_id).first()
-    if not h:
-        raise HTTPException(404, "Hospital not found")
-    h.status = body.status
-    if body.status in {"suspended", "deactivated"}:
-        from app.services.offer_reservation_service import release_active_reservations_for_hospital
+    return admin_service.change_hospital_status(db, user, hospital_id, body.status)
 
-        release_active_reservations_for_hospital(db, h.id)
-    db.commit()
-    db.refresh(h)
-    return h
+
+@router.get("/admin/hospitals/{hospital_id}/staff", response_model=list[StaffOut])
+def list_hospital_staff(
+    hospital_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
+):
+    return [_staff_out(staff) for staff in admin_service.list_staff(db, hospital_id)]
+
+
+@router.post("/admin/hospitals/{hospital_id}/staff", response_model=StaffOut)
+def add_hospital_staff(
+    hospital_id: int,
+    body: StaffCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
+):
+    return _staff_out(admin_service.create_hospital_staff(db, user, hospital_id, **body.model_dump()))
+
+
+@router.patch("/admin/hospitals/{hospital_id}/staff/{staff_id}", response_model=StaffOut)
+def update_hospital_staff(
+    hospital_id: int,
+    staff_id: int,
+    body: StaffUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
+):
+    return _staff_out(admin_service.update_staff(db, user, hospital_id, staff_id, **body.model_dump()))
+
+
+@router.post("/admin/hospitals/{hospital_id}/staff/{staff_id}/reset-password", response_model=StaffOut)
+def reset_hospital_staff_password(
+    hospital_id: int,
+    staff_id: int,
+    body: PasswordReset,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
+):
+    return _staff_out(admin_service.reset_staff_password(db, user, hospital_id, staff_id, body.new_password))
+
+
+@router.get("/hospitals/me", response_model=HospitalOut)
+def get_my_hospital(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.HOSPITAL_ADMIN.value)),
+):
+    return admin_service.get_hospital(db, user.hospital_id)
 
 
 @router.patch("/hospitals/me", response_model=HospitalOut)
@@ -132,8 +181,8 @@ def network_summary(
         RequestStatus.PARTIALLY_FULFILLED.value,
         RequestStatus.DONOR_OUTREACH.value,
         RequestStatus.AWAITING_DONOR_UNITS.value,
-        RequestStatus.FULLY_ALLOCATED.value,
         RequestStatus.AWAITING_CLINICAL_RELEASE.value,
+        RequestStatus.RELEASED_FOR_DISPATCH.value,
         RequestStatus.DISPATCHED.value,
         RequestStatus.RECEIVED.value,
     }
@@ -149,32 +198,50 @@ def network_summary(
     }
 
 
-@router.post("/hospitals/me/staff")
+@router.get("/hospitals/me/staff", response_model=list[StaffOut])
+def list_my_staff(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.HOSPITAL_ADMIN.value)),
+):
+    return [_staff_out(staff) for staff in admin_service.list_staff(db, user.hospital_id)]
+
+
+@router.post("/hospitals/me/staff", response_model=StaffOut)
 def add_staff(
     body: StaffCreate,
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(RoleName.HOSPITAL_ADMIN.value, RoleName.PLATFORM_ADMIN.value)),
 ):
-    is_platform_admin = RoleName.PLATFORM_ADMIN.value in {r.role for r in user.roles}
-    if not user.hospital_id and not is_platform_admin:
-        raise HTTPException(400, "No hospital on account")
-    grantable = HOSPITAL_STAFF_ROLES | ({RoleName.PLATFORM_ADMIN.value} if is_platform_admin else set())
-    if not set(body.roles) <= grantable:
-        raise HTTPException(403, "You cannot grant one or more of these roles")
-    if db.query(User).filter(User.email == body.email.lower()).first():
-        raise HTTPException(400, "Email already registered")
-    staff = User(
-        email=body.email.lower(),
-        full_name=body.full_name,
-        hashed_password=hash_password(body.password),
-        hospital_id=user.hospital_id,
-    )
-    db.add(staff)
-    db.flush()
-    for role in body.roles:
-        db.add(UserRole(user_id=staff.id, role=role))
-    db.commit()
-    return {"id": staff.id, "email": staff.email, "roles": body.roles}
+    return _staff_out(admin_service.create_own_staff(db, user, **body.model_dump()))
+
+
+@router.patch("/hospitals/me/staff/{staff_id}", response_model=StaffOut)
+def update_my_staff(
+    staff_id: int,
+    body: StaffUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.HOSPITAL_ADMIN.value)),
+):
+    return _staff_out(admin_service.update_staff(db, user, user.hospital_id, staff_id, **body.model_dump()))
+
+
+@router.post("/hospitals/me/staff/{staff_id}/reset-password", response_model=StaffOut)
+def reset_my_staff_password(
+    staff_id: int,
+    body: PasswordReset,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.HOSPITAL_ADMIN.value)),
+):
+    return _staff_out(admin_service.reset_staff_password(db, user, user.hospital_id, staff_id, body.new_password))
+
+
+@router.post("/admin/tracking-links/replace")
+def replace_tracking_link(
+    body: TrackingLinkReplace,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
+):
+    return replace_link_for_code(db, user, body.public_code)
 
 
 @router.get("/admin/config", response_model=NetworkConfigOut)
@@ -191,12 +258,4 @@ def put_config(
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
 ):
-    cfg = get_or_create_config(db)
-    data = body.model_dump(exclude_unset=True)
-    if "radius_ladder_km" in data and data["radius_ladder_km"] is not None:
-        cfg.radius_ladder_km = ",".join(str(x) for x in data.pop("radius_ladder_km"))
-    for k, v in data.items():
-        setattr(cfg, k, v)
-    db.commit()
-    db.refresh(cfg)
-    return cfg
+    return admin_service.update_network_config(db, user, body.model_dump(exclude_unset=True))

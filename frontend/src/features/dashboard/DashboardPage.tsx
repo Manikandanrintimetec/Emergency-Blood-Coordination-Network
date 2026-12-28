@@ -11,6 +11,7 @@ type RequestRow = {
   units_required: number;
   blood_group: string;
   component: string;
+  reservations: { unit_id: number; status: string; unit_status?: string | null }[];
 };
 
 type OfferRow = {
@@ -33,7 +34,12 @@ type Summary = {
   units_available: number;
   units_expiring_7d: number;
 };
-type Freshness = { hospital_id: number; stock_confirmed_at: string | null };
+type Freshness = {
+  hospital_id: number;
+  stock_confirmed_at: string | null;
+  warning_hours: number;
+  exclude_hours: number;
+};
 
 export function DashboardPage() {
   const user = getUser();
@@ -52,7 +58,8 @@ export function DashboardPage() {
   const units = useQuery({
     queryKey: ["units"],
     queryFn: () => api<Unit[]>("/api/v1/inventory/units"),
-    enabled: canSeeStock,
+    enabled: isHospitalStaff,
+    refetchInterval: 8000,
   });
   const freshness = useQuery({
     queryKey: ["freshness"],
@@ -62,7 +69,8 @@ export function DashboardPage() {
   const transfers = useQuery({
     queryKey: ["transfers"],
     queryFn: () => api<Transfer[]>("/api/v1/transfers"),
-    enabled: canSeeStock,
+    enabled: isHospitalStaff,
+    refetchInterval: 8000,
   });
   const summary = useQuery({
     queryKey: ["summary"],
@@ -82,10 +90,17 @@ export function DashboardPage() {
   const expiring = (units.data || []).filter(
     (u) => u.status === "Available" && new Date(u.expires_at).getTime() <= soon,
   );
-  const moving = (transfers.data || []).filter((t) => t.status === "Dispatched" || t.status === "Pending dispatch");
+  const stock = units.data || [];
+  const held = openReqs.flatMap((r) => r.reservations || []).filter((res) => res.status === "Active");
+  const reserved = new Set([...held.map((res) => res.unit_id), ...stock.filter((u) => u.status === "Reserved").map((u) => u.id)]);
+  const dispatched = (transfers.data || []).filter((t) => t.status === "Dispatched");
+  const received = stock.filter((u) => u.status === "Received");
   const confirmedAt = freshness.data?.stock_confirmed_at ? new Date(freshness.data.stock_confirmed_at).getTime() : 0;
   const freshnessAgeHours = confirmedAt ? (Date.now() - confirmedAt) / 36e5 : null;
-  const freshnessStale = freshnessAgeHours === null || freshnessAgeHours > 12;
+  const warningHours = freshness.data?.warning_hours ?? 12;
+  const excludeHours = freshness.data?.exclude_hours ?? 72;
+  const freshnessStale = freshnessAgeHours === null || freshnessAgeHours > warningHours;
+  const freshnessExcluded = freshnessAgeHours === null || freshnessAgeHours > excludeHours;
 
   return (
     <div>
@@ -119,17 +134,51 @@ export function DashboardPage() {
         </div>
       )}
 
+      {isHospitalStaff && (
+        <div className="panel">
+          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Unit movement</h2>
+          {(units.isError || transfers.isError) && <p className="error">Could not load unit movement.</p>}
+          <div className="stats">
+            <div className="stat">
+              <strong>{reserved.size}</strong>Reserved
+            </div>
+            <div className="stat">
+              <strong>{dispatched.length}</strong>Dispatched
+            </div>
+            <div className="stat">
+              <strong>{received.length}</strong>Received
+            </div>
+          </div>
+          <p className="page-sub" style={{ margin: 0 }}>
+            Reserved covers units held for your requests and your units held for others. Dispatched units are in
+            transit. Received units are waiting to be used or returned.
+          </p>
+          {canSeeStock && (
+            <div className="row" style={{ marginTop: "0.75rem" }}>
+              <Link className="btn" to="/transfers">
+                Transfers
+              </Link>
+              <Link className="btn" to="/inventory">
+                Inventory
+              </Link>
+            </div>
+          )}
+        </div>
+      )}
+
       {canSeeStock && (
         <div className="panel">
-          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Stock and movement</h2>
-          <p className="page-sub">
-            {expiring.length} unit(s) expiring within 7 days. {moving.length} transfer(s) pending or dispatched.
-          </p>
-          <p className={freshnessStale ? "error" : "page-sub"}>
-            {freshnessStale
-              ? "Stock was not confirmed in the last 12 hours. Confirm freshness on Inventory."
-              : `Stock confirmed ${freshness.data?.stock_confirmed_at ? new Date(freshness.data.stock_confirmed_at).toLocaleString() : ""}.`}
-          </p>
+          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Stock</h2>
+          <p className="page-sub">{expiring.length} unit(s) expiring within 7 days.</p>
+          {freshness.data && (
+            <p className={freshnessStale ? "error" : "page-sub"}>
+              {freshnessExcluded
+                ? `Stock was not confirmed in the last ${excludeHours} hours, so this hospital is left out of searches. Confirm freshness on Inventory.`
+                : freshnessStale
+                  ? `Stock was not confirmed in the last ${warningHours} hours. Confirm freshness on Inventory.`
+                  : `Stock confirmed ${new Date(confirmedAt).toLocaleString()}.`}
+            </p>
+          )}
           {expiring.slice(0, 5).map((u) => (
             <div key={u.id}>
               {u.unit_code} · {u.expires_at}

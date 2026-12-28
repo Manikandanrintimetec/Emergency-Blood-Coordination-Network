@@ -9,6 +9,7 @@ type Unit = {
   component: string;
   expires_at: string;
   status: string;
+  status_options: string[];
 };
 
 type StockCount = {
@@ -71,11 +72,40 @@ function countByGroupExpiry(units: Unit[]): StockCount[] {
   });
 }
 
+function StatusChanger({ unit, busy, onChange }: { unit: Unit; busy: boolean; onChange: (status: string) => void }) {
+  const [next, setNext] = useState("");
+  return (
+    <span className="row">
+      <select
+        className="inline-select"
+        aria-label={`New status for ${unit.unit_code}`}
+        value={next}
+        onChange={(e) => setNext(e.target.value)}
+      >
+        <option value="">{unit.status === "Returned" ? "Handle returned unit…" : "Change status…"}</option>
+        {unit.status_options.map((status) => (
+          <option key={status} value={status}>
+            {unit.status === "Returned" && status === "Available" ? "Available (cold chain intact)" : status}
+          </option>
+        ))}
+      </select>
+      {next && (
+        <button className="btn" type="button" disabled={busy} onClick={() => onChange(next)}>
+          Apply
+        </button>
+      )}
+    </span>
+  );
+}
+
 export function InventoryPage() {
   const qc = useQueryClient();
   const roles = getUser()?.roles || [];
   const isOfficer = roles.includes("blood_bank_officer");
   const canUse = isOfficer || roles.includes("medical_officer");
+  const canEditStock = isOfficer || roles.includes("hospital_admin");
+  const [statusNote, setStatusNote] = useState("");
+  const [statusError, setStatusError] = useState("");
   const units = useQuery({
     queryKey: ["units"],
     queryFn: () => api<Unit[]>("/api/v1/inventory/units"),
@@ -109,6 +139,22 @@ export function InventoryPage() {
 
   const freshness = useMutation({
     mutationFn: () => api("/api/v1/inventory/confirm-freshness", { method: "POST" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["freshness"] }),
+  });
+  const changeStatus = useMutation({
+    mutationFn: ({ code, status }: { code: string; status: string }) =>
+      api<Unit>(`/api/v1/inventory/units/${encodeURIComponent(code)}/status?status=${encodeURIComponent(status)}`, {
+        method: "PATCH",
+      }),
+    onMutate: () => {
+      setStatusNote("");
+      setStatusError("");
+    },
+    onSuccess: (unit) => {
+      setStatusNote(`${unit.unit_code} is now ${unit.status}.`);
+      qc.invalidateQueries({ queryKey: ["units"] });
+    },
+    onError: (e: Error) => setStatusError(e.message),
   });
   const mark = useMutation({
     mutationFn: ({ code, action }: { code: string; action: "mark-used" | "mark-returned" }) =>
@@ -287,6 +333,8 @@ export function InventoryPage() {
 
       <div className="panel">
         <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Unit details</h2>
+        {statusNote && <p className="success" role="status">{statusNote}</p>}
+        {statusError && <p className="error" role="alert">{statusError}</p>}
         <table className="table">
           <thead>
             <tr>
@@ -327,6 +375,14 @@ export function InventoryPage() {
                     >
                       Mark returned
                     </button>
+                  )}
+                  {canEditStock && u.status_options.length > 0 && (
+                    <StatusChanger
+                      key={`${u.id}-${u.status}`}
+                      unit={u}
+                      busy={changeStatus.isPending}
+                      onChange={(status) => changeStatus.mutate({ code: u.unit_code, status })}
+                    />
                   )}
                 </td>
               </tr>

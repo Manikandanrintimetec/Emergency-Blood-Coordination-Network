@@ -90,7 +90,7 @@ def test_donation_lab_actions_are_limited_to_own_centre(client, db_session):
     assert client.post(f"{base}/no-show", headers=harbor).status_code == 403
     assert client.post(f"{base}/collect", headers=harbor, json={"unit_code": "X-1"}).status_code == 403
     add_user(db_session, "doc@harbor.test", RoleName.MEDICAL_OFFICER.value, staff_hospital(db_session, "officer@harbor.test"))
-    screening = {"haemoglobin_g_dl": 13.5, "decision": "eligible"}
+    screening = {"questionnaire_complete": True, "identity_verified": True, "haemoglobin_g_dl": 13.5, "decision": "eligible"}
     assert client.post(f"{base}/screening", headers=staff(client, "doc@harbor.test"), json=screening).status_code == 403
     db_session.expire_all()
     assert db_session.get(Appointment, appointment.id).status == "Booked"
@@ -213,7 +213,7 @@ def test_chat_summary_by_code_stays_inside_the_hospital(client, db_session):
 
 def test_other_hospital_cannot_update_a_pledge(client, db_session):
     priya = staff(client, "priya@citycare.test")
-    req = new_request(client, priya, units=1)
+    req = new_request(client, priya, units=2)
     token = client.post(f"{API}/requests/{req['id']}/share", headers=priya).json()["share_token"]
     pledge = client.post(
         f"{API}/share/{token}/pledges",

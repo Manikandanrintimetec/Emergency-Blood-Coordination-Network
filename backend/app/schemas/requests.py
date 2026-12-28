@@ -37,6 +37,7 @@ class ReservationOut(ORMModel):
     unit_id: int
     unit_code: str | None = None
     hospital_id: int
+    hospital_name: str | None = None
     status: str
     unit_status: str | None = None
     hold_expires_at: datetime
@@ -59,8 +60,11 @@ class RequestOut(ORMModel):
     hospital_reserved: int = 0
     donor_units_reserved: int = 0
     donor_units_in_testing: int = 0
+    donors_invited: int = 0
+    donors_booked: int = 0
     notes: str | None = None
     tracking_link_active: bool = False
+    family_calls: int = 0
     offers: list[OfferOut] = []
     reservations: list[ReservationOut] = []
 

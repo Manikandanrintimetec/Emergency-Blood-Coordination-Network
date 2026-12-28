@@ -2,6 +2,10 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getUser } from "../../shared/api/client";
+import { AWAITING_CLINICAL_RELEASE, releaseMessage, type ClinicalReleaseResult } from "../../shared/clinicalRelease";
+import { formatDateTime, utcOffsetMinutes } from "../../shared/date";
+import { PledgesPanel } from "./PledgesPanel";
+import { ReserveUnitPanel } from "./ReserveUnitPanel";
 
 type Offer = {
   id: number;
@@ -19,17 +23,10 @@ type Reservation = {
   id: number;
   unit_code?: string | null;
   hospital_id: number;
+  hospital_name?: string | null;
   status: string;
   unit_status?: string | null;
-};
-
-type Pledge = {
-  id: number;
-  name: string;
-  contact_masked: string;
-  blood_group?: string | null;
-  status: string;
-  notes?: string | null;
+  hold_expires_at: string;
 };
 
 type RequestDetail = {
@@ -39,11 +36,19 @@ type RequestDetail = {
   component: string;
   units_required: number;
   remaining_shortage: number;
+  hospital_reserved: number;
+  donor_units_reserved: number;
+  donor_units_in_testing: number;
+  donors_invited: number;
+  donors_booked: number;
+  needed_by: string;
   priority: string;
   status: string;
   current_radius_km: number;
   current_wave: number;
+  notes?: string | null;
   tracking_link_active?: boolean;
+  family_calls: number;
   offers: Offer[];
   reservations: Reservation[];
 };
@@ -58,30 +63,70 @@ export function RequestDetailPage() {
     refetchInterval: 5000,
   });
 
-  const [summary, setSummary] = useState("");
-  const [share, setShare] = useState("");
+  const [shareCopied, setShareCopied] = useState(false);
   const [familyLink, setFamilyLink] = useState("");
   const [copied, setCopied] = useState(false);
   const [trackError, setTrackError] = useState("");
   const [disposition, setDisposition] = useState("available");
   const isMO = user?.roles.includes("medical_officer");
   const isOfficer = user?.roles.includes("blood_bank_officer") || user?.roles.includes("hospital_admin");
-  const pledges = useQuery({
-    queryKey: ["pledges", id],
-    queryFn: () => api<Pledge[]>(`/api/v1/requests/${id}/pledges`),
-    enabled: !!isOfficer && !!id,
+  const summary = useMutation({
+    mutationFn: () =>
+      api<{ summary: string }>(`/api/v1/ai/requests/${id}/summary?utc_offset_minutes=${utcOffsetMinutes()}`),
+  });
+  const share = useMutation({
+    mutationFn: () =>
+      api<{ share_token: string; expires_at: string }>(`/api/v1/requests/${id}/share`, { method: "POST" }),
+    onMutate: () => setShareCopied(false),
+  });
+  const familyCall = useMutation({
+    mutationFn: () => api<RequestDetail>(`/api/v1/requests/${id}/family-calls`, { method: "POST" }),
+    onSuccess: (updated) => qc.setQueryData(["request", id], updated),
   });
   const release = useMutation({
-    mutationFn: () => api(`/api/v1/requests/${id}/clinical-release/approve`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["request", id] }),
+    mutationFn: () =>
+      api<ClinicalReleaseResult>(`/api/v1/requests/${id}/clinical-release/approve`, { method: "POST" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["request", id] });
+      qc.invalidateQueries({ queryKey: ["requests"] });
+    },
   });
   const cancel = useMutation({
     mutationFn: () => api(`/api/v1/requests/${id}/cancel`, { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["request", id] }),
   });
+  const [confirmRelease, setConfirmRelease] = useState<number | null>(null);
+  const [releaseNote, setReleaseNote] = useState("");
+  const cancelReservation = useMutation({
+    mutationFn: (reservation: Reservation) =>
+      api<RequestDetail>(`/api/v1/requests/${id}/reservations/${reservation.id}/cancel`, { method: "POST" }),
+    onMutate: () => setReleaseNote(""),
+    onSuccess: (updated, reservation) => {
+      setConfirmRelease(null);
+      setReleaseNote(`Reservation for ${reservation.unit_code} cancelled. The search for a replacement has resumed.`);
+      qc.setQueryData(["request", id], updated);
+      qc.invalidateQueries({ queryKey: ["requests"] });
+      qc.invalidateQueries({ queryKey: ["units"] });
+      qc.invalidateQueries({ queryKey: ["transfers"] });
+    },
+  });
+  const [outreachNote, setOutreachNote] = useState("");
   const outreach = useMutation({
-    mutationFn: () => api(`/api/v1/requests/${id}/donor-outreach`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["request", id] }),
+    mutationFn: () =>
+      api<{ invited: number; open_invites: number; donor_max_radius_km: number }>(
+        `/api/v1/requests/${id}/donor-outreach`,
+        { method: "POST" },
+      ),
+    onMutate: () => setOutreachNote(""),
+    onSuccess: (data) => {
+      if (data.invited > 0) setOutreachNote(`Invited ${data.invited} donor(s).`);
+      else if (data.open_invites > 0) setOutreachNote(`${data.open_invites} donor invitation(s) are already open.`);
+      else
+        setOutreachNote(
+          `No new donors were invited. No other eligible donor with this blood group is within ${data.donor_max_radius_km} km right now.`,
+        );
+      qc.invalidateQueries({ queryKey: ["request", id] });
+    },
   });
   const crossmatch = useMutation({
     mutationFn: (reservationId: number) =>
@@ -91,11 +136,6 @@ export function RequestDetailPage() {
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["request", id] }),
   });
-  const pledgeUpdate = useMutation({
-    mutationFn: ({ pledgeId, status }: { pledgeId: number; status: string }) =>
-      api(`/api/v1/pledges/${pledgeId}`, { method: "PATCH", body: JSON.stringify({ status }) }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["pledges", id] }),
-  });
 
   if (detail.isLoading) return <p>Loading…</p>;
   if (detail.isError || !detail.data) return <p className="error">Could not load request.</p>;
@@ -103,7 +143,9 @@ export function RequestDetailPage() {
   const r = detail.data;
   const filled = r.units_required - r.remaining_shortage;
   const pct = Math.max(4, (filled / r.units_required) * 100);
-  const actionError = (release.error || cancel.error || outreach.error || crossmatch.error || pledgeUpdate.error) as Error | null;
+  const canCancel = ["Searching", "Partially fulfilled", "Donor outreach", "Awaiting donor units", AWAITING_CLINICAL_RELEASE].includes(r.status);
+  const actionError = (release.error || cancel.error || outreach.error || crossmatch.error || summary.error || share.error || familyCall.error) as Error | null;
+  const shareLink = share.data ? `${window.location.origin}/share/${share.data.share_token}` : "";
 
   return (
     <div>
@@ -111,7 +153,7 @@ export function RequestDetailPage() {
         {r.public_code}
       </h1>
       <p className="page-sub">
-        Radius {r.current_radius_km} km · Wave {r.current_wave}
+        Needed by {formatDateTime(r.needed_by)} · Radius {r.current_radius_km} km · Wave {r.current_wave}
       </p>
       <div className="row" style={{ marginBottom: "0.75rem" }}>
         <span className="pill">{r.priority}</span>
@@ -128,6 +170,32 @@ export function RequestDetailPage() {
         <div className="bar">
           <i style={{ width: `${pct}%` }} />
         </div>
+        <div className="stats">
+          <div className="stat">
+            <strong>{r.hospital_reserved}</strong>Hospital units reserved
+          </div>
+          <div className="stat">
+            <strong>{r.donor_units_reserved}</strong>Donor units reserved
+          </div>
+          <div className="stat">
+            <strong>{r.donor_units_in_testing}</strong>Donor units in testing
+          </div>
+          <div className="stat">
+            <strong>{r.donors_booked}</strong>Donors booked
+          </div>
+          <div className="stat">
+            <strong>{r.donors_invited}</strong>Open donor invitations
+          </div>
+        </div>
+        {(r.notes || "")
+          .split(" | ")
+          .map((note) => note.trim())
+          .filter((note) => note && (r.remaining_shortage > 0 || !note.startsWith("Hospital protocol")))
+          .map((note, index) => (
+            <p key={index} className={note.startsWith("Hospital protocol") ? "error" : "page-sub"}>
+              {note}
+            </p>
+          ))}
       </div>
 
       <div className="panel">
@@ -172,25 +240,56 @@ export function RequestDetailPage() {
 
       <div className="panel">
         <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Reserved units</h2>
+        {releaseNote && <p className="success" role="status">{releaseNote}</p>}
+        {cancelReservation.error && <p className="error" role="alert">{cancelReservation.error.message}</p>}
+        <div className="table-scroll">
         <table className="table">
           <thead>
             <tr>
               <th>Unit</th>
-              <th>Hospital id</th>
+              <th>Hospital</th>
               <th>Status</th>
+              <th>Hold expires</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
+            {r.reservations.length === 0 && (
+              <tr>
+                <td colSpan={5}>No units reserved yet.</td>
+              </tr>
+            )}
             {r.reservations.map((res) => (
               <tr key={res.id}>
                 <td>{res.unit_code}</td>
-                <td>{res.hospital_id}</td>
+                <td>{res.hospital_name || "Unknown hospital"}</td>
                 <td>
                   {res.status}
-                  {res.unit_status ? ` · ${res.unit_status}` : ""}
+                  {res.unit_status && res.unit_status !== res.status ? ` · ${res.unit_status}` : ""}
                 </td>
+                <td>{res.status === "Active" ? formatDateTime(res.hold_expires_at) : "—"}</td>
                 <td>
+                  {isOfficer && canCancel && res.status === "Active" && (
+                    confirmRelease === res.id ? (
+                      <span className="row">
+                        <button
+                          className="btn primary"
+                          type="button"
+                          disabled={cancelReservation.isPending}
+                          onClick={() => cancelReservation.mutate(res)}
+                        >
+                          Confirm cancel
+                        </button>
+                        <button className="btn" type="button" onClick={() => setConfirmRelease(null)}>
+                          Keep
+                        </button>
+                      </span>
+                    ) : (
+                      <button className="btn" type="button" onClick={() => setConfirmRelease(res.id)}>
+                        Cancel reservation
+                      </button>
+                    )
+                  )}
                   {isMO && res.unit_status === "Received" && (
                     <span className="row">
                       <select value={disposition} onChange={(e) => setDisposition(e.target.value)}>
@@ -208,22 +307,32 @@ export function RequestDetailPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
 
+      {isMO && canCancel && r.remaining_shortage > 0 && (
+        <ReserveUnitPanel requestId={r.id} bloodGroup={r.blood_group} component={r.component} />
+      )}
+
+      {release.data && <p className="success" role="status">{releaseMessage(release.data)}</p>}
       <div className="row">
-        {isMO && r.remaining_shortage === 0 && (
+        {isMO && r.remaining_shortage === 0 && r.status === AWAITING_CLINICAL_RELEASE && (
           <button className="btn primary" type="button" onClick={() => release.mutate()} disabled={release.isPending}>
             Approve clinical release
           </button>
         )}
         {isOfficer && (
           <>
-            <button className="btn" type="button" onClick={() => outreach.mutate()}>
-              Start donor outreach
-            </button>
-            <button className="btn" type="button" onClick={() => cancel.mutate()}>
-              Cancel request
-            </button>
+            {canCancel && r.remaining_shortage > 0 && (
+              <button className="btn" type="button" onClick={() => outreach.mutate()} disabled={outreach.isPending}>
+                Start donor outreach
+              </button>
+            )}
+            {canCancel && (
+              <button className="btn" type="button" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
+                Cancel request
+              </button>
+            )}
             <button
               className="btn"
               type="button"
@@ -261,29 +370,21 @@ export function RequestDetailPage() {
             >
               Revoke and replace link
             </button>
-            <button
-              className="btn"
-              type="button"
-              onClick={async () => {
-                const data = await api<{ share_token: string }>(`/api/v1/requests/${id}/share`, { method: "POST" });
-                setShare(`${window.location.origin}/share/${data.share_token}`);
-              }}
-            >
-              Share with circle
+            {canCancel && r.remaining_shortage > 0 && (
+              <button className="btn" type="button" onClick={() => share.mutate()} disabled={share.isPending}>
+                Share with circle
+              </button>
+            )}
+            <button className="btn" type="button" onClick={() => familyCall.mutate()} disabled={familyCall.isPending}>
+              Log family call ({r.family_calls})
             </button>
           </>
         )}
-        <button
-          className="btn"
-          type="button"
-          onClick={async () => {
-            const data = await api<{ summary: string }>(`/api/v1/ai/requests/${id}/summary`);
-            setSummary(data.summary);
-          }}
-        >
-          Plain-English summary
+        <button className="btn" type="button" onClick={() => summary.mutate()} disabled={summary.isPending}>
+          {summary.isPending ? "Summarizing…" : "Plain-English summary"}
         </button>
       </div>
+      {outreachNote && <p className="page-sub">{outreachNote}</p>}
       {trackError && <p className="error">{trackError}</p>}
       {familyLink && (
         <div className="panel">
@@ -320,34 +421,37 @@ export function RequestDetailPage() {
           </p>
         </div>
       )}
-      {summary && <p className="panel">{summary}</p>}
-      {share && (
-        <p className="panel">
-          Share link token path: {share}. Pledges are not stock. Friends can pledge at the public pledge form using this token.
-        </p>
-      )}
-      {isOfficer && (
+      {summary.data && <p className="panel">{summary.data.summary}</p>}
+      {share.data && (
         <div className="panel">
-          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Circle pledges</h2>
-          <p className="page-sub">A pledge is not stock. Update it after you contact the person.</p>
-          {(pledges.data || []).map((p) => (
-            <div key={p.id} className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
-              <span>
-                {p.name} · {p.blood_group || "group unknown"} · {p.contact_masked} · {p.status}
-              </span>
-              <span className="row">
-                <button className="btn" type="button" onClick={() => pledgeUpdate.mutate({ pledgeId: p.id, status: "contacted" })}>
-                  Contacted
-                </button>
-                <button className="btn" type="button" onClick={() => pledgeUpdate.mutate({ pledgeId: p.id, status: "scheduled" })}>
-                  Scheduled
-                </button>
-              </span>
-            </div>
-          ))}
-          {(pledges.data || []).length === 0 && <p className="page-sub">No pledges yet.</p>}
+          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Circle share address</h2>
+          <p className="page-sub">
+            Friends and family can pledge here until {formatDateTime(share.data.expires_at)}. Creating another address
+            replaces this one. Pledges are not stock.
+          </p>
+          <input
+            readOnly
+            value={shareLink}
+            style={{ width: "100%", marginBottom: 8, padding: "0.55rem 0.65rem", border: "1px solid var(--line)", borderRadius: "0.5rem" }}
+          />
+          <div className="row">
+            <button
+              className="btn primary"
+              type="button"
+              onClick={async () => {
+                await navigator.clipboard.writeText(shareLink);
+                setShareCopied(true);
+              }}
+            >
+              {shareCopied ? "Copied" : "Copy address"}
+            </button>
+            <a className="btn" href={shareLink} target="_blank" rel="noreferrer">
+              Open pledge page
+            </a>
+          </div>
         </div>
       )}
+      {isOfficer && id && <PledgesPanel requestId={id} bloodGroup={r.blood_group} />}
       {actionError && <p className="error">{actionError.message}</p>}
     </div>
   );

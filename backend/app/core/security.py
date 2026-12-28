@@ -1,8 +1,11 @@
+import base64
+import hashlib
 import secrets
 import string
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from cryptography.fernet import Fernet, InvalidToken
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
@@ -43,6 +46,11 @@ def verify_password(plain: str, hashed: str) -> bool:
     return pwd_context.verify(plain, hashed)
 
 
+def password_stamp(hashed_password: str) -> str:
+    """Changes whenever the password does, so tokens issued before a password change stop working."""
+    return hashlib.sha256(hashed_password.encode()).hexdigest()[:16]
+
+
 def create_access_token(subject: str, extra: dict[str, Any] | None = None) -> str:
     settings = get_settings()
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
@@ -50,6 +58,22 @@ def create_access_token(subject: str, extra: dict[str, Any] | None = None) -> st
     if extra:
         payload.update(extra)
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def _contact_cipher() -> Fernet:
+    digest = hashlib.sha256(f"ebcn-contact:{get_settings().jwt_secret}".encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def encrypt_contact(contact: str) -> str:
+    return _contact_cipher().encrypt(contact.encode()).decode()
+
+
+def decrypt_contact(stored: str) -> str | None:
+    try:
+        return _contact_cipher().decrypt(stored.encode()).decode()
+    except InvalidToken:
+        return None
 
 
 def decode_token(token: str) -> dict[str, Any]:
