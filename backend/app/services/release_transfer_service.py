@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.enums import RequestStatus, ReservationStatus, TransferStatus, UnitStatus
-from app.models import AuditLog, Reservation, Transfer, User
+from app.core.enums import (
+    ALLOCATED_RESERVATION_STATUSES,
+    RequestStatus,
+    ReservationStatus,
+    TransferStatus,
+    UnitStatus,
+)
+from app.models import AuditLog, Request, Reservation, Transfer, User
 from app.services.audit_service import log_action
-from app.services.request_service import get_request, recount_shortage
+from app.services.request_service import get_request, resume_fulfilment
 from app.services.status_service import set_request_status
 
 _FINAL_AFTER_CROSSMATCH = {
@@ -17,16 +24,52 @@ _FINAL_AFTER_CROSSMATCH = {
     "discarded": UnitStatus.DISCARDED.value,
 }
 
-RELEASED_FOR_DISPATCH = {RequestStatus.AWAITING_CLINICAL_RELEASE.value, RequestStatus.DISPATCHED.value}
+RELEASED_FOR_DISPATCH = {RequestStatus.RELEASED_FOR_DISPATCH.value, RequestStatus.DISPATCHED.value}
+
+_RESERVING_ACTIONS = ("request.reserve_unit", "offer.accept", "public_request.verify")
 
 
-def _same_person_accepted(db: Session, user: User, public_code: str) -> bool:
+def _meta(row: AuditLog) -> dict:
+    return json.loads(row.meta_json) if row.meta_json else {}
+
+
+def _reserved_live_unit(row: AuditLog, req: Request, live_units: set[str]) -> bool:
+    meta = _meta(row)
+    if row.action == "offer.accept":
+        return meta.get("request") == req.public_code and bool(live_units & set(meta.get("units", [])))
+    if row.entity_id != req.public_code:
+        return False
+    if row.action == "public_request.verify":
+        return meta.get("own_reserved", 0) > 0
+    return "unit" not in meta or meta["unit"] in live_units
+
+
+def _same_person_reasons(db: Session, user: User, req: Request) -> list[str]:
+    """Earlier steps on this request that the approving medical officer also carried out."""
+    live_units = {
+        r.unit.unit_code for r in req.reservations if r.status in ALLOCATED_RESERVATION_STATUSES and r.unit
+    }
     rows = (
         db.query(AuditLog)
-        .filter(AuditLog.actor_id == user.id, AuditLog.action == "offer.accept")
+        .filter(
+            AuditLog.actor_id == user.id,
+            AuditLog.action.in_((*_RESERVING_ACTIONS, "unit.test_clearance")),
+        )
         .all()
     )
-    return any(public_code in (row.meta_json or "") for row in rows)
+    clearances = [row for row in rows if row.action == "unit.test_clearance" and row.entity_id in live_units]
+    reserved = any(_reserved_live_unit(row, req, live_units) for row in rows if row.action in _RESERVING_ACTIONS)
+    reserved = reserved or any(
+        _meta(row).get("reserved") and _meta(row).get("request_id") == req.id for row in clearances
+    )
+    reasons = []
+    if req.created_by_id == user.id:
+        reasons.append("created_request")
+    if reserved:
+        reasons.append("reserved_unit")
+    if clearances:
+        reasons.append("cleared_unit")
+    return reasons
 
 
 def approve_clinical_release(db: Session, user: User, request_id: int) -> dict:
@@ -35,22 +78,25 @@ def approve_clinical_release(db: Session, user: User, request_id: int) -> dict:
         raise HTTPException(403, "Not your hospital request")
     if req.remaining_shortage > 0:
         raise HTTPException(400, "Cannot release while shortage remains")
+    if req.status != RequestStatus.AWAITING_CLINICAL_RELEASE.value:
+        raise HTTPException(400, f"Clinical release is not available while the request is {req.status}")
     active = [r for r in req.reservations if r.status == ReservationStatus.ACTIVE.value]
     if not active:
         raise HTTPException(400, "No active reservations to release")
-    set_request_status(db, req, RequestStatus.AWAITING_CLINICAL_RELEASE.value)
+    set_request_status(db, req, RequestStatus.RELEASED_FOR_DISPATCH.value)
     for reservation in active:
         if reservation.hospital_id == req.hospital_id:
             reservation.status = ReservationStatus.COMMITTED.value
             reservation.unit.status = UnitStatus.RECEIVED.value
-    same_person = _same_person_accepted(db, user, req.public_code)
+    reasons = _same_person_reasons(db, user, req)
+    same_person = bool(reasons)
     log_action(
         db,
         actor_id=user.id,
         action="clinical_release.approve",
         entity_type="request",
         entity_id=req.public_code,
-        meta={"same_person_accept_and_release": same_person},
+        meta={"same_person_accept_and_release": same_person, "same_person_reasons": reasons},
     )
     pending_remote = (
         db.query(Transfer)
@@ -69,6 +115,7 @@ def approve_clinical_release(db: Session, user: User, request_id: int) -> dict:
         "status": req.status,
         "pending_dispatches": pending_remote,
         "same_person_accept_and_release": same_person,
+        "same_person_reasons": reasons,
     }
 
 
@@ -107,12 +154,7 @@ def receive_transfer(db: Session, user: User, transfer_id: int) -> Transfer:
         unit.status = UnitStatus.QUARANTINED.value
         transfer.status = TransferStatus.FAILED.value
         transfer.reservation.status = ReservationStatus.RELEASED.value
-        recount_shortage(db, req)
-        if req.remaining_shortage > 0:
-            from app.services.escalation_service import start_hospital_search
-
-            set_request_status(db, req, RequestStatus.SEARCHING.value)
-            start_hospital_search(db, req)
+        resume_fulfilment(db, req)
         log_action(
             db,
             actor_id=user.id,
@@ -157,6 +199,8 @@ def crossmatch_fail(
     req = reservation.request
     if req.hospital_id != user.hospital_id:
         raise HTTPException(403, "Not your hospital request")
+    if reservation.status != ReservationStatus.COMMITTED.value:
+        raise HTTPException(400, f"Reservation is {reservation.status}")
     if reservation.unit.status != UnitStatus.RECEIVED.value:
         raise HTTPException(400, "Crossmatch runs after the unit is received")
     final = _FINAL_AFTER_CROSSMATCH.get(disposition)
@@ -171,12 +215,7 @@ def crossmatch_fail(
     reservation.status = ReservationStatus.RELEASED.value
     if reservation.transfer:
         reservation.transfer.status = TransferStatus.FAILED.value
-    recount_shortage(db, req)
-    if req.remaining_shortage > 0:
-        from app.services.escalation_service import start_hospital_search
-
-        set_request_status(db, req, RequestStatus.SEARCHING.value)
-        start_hospital_search(db, req)
+    resume_fulfilment(db, req)
     log_action(
         db,
         actor_id=user.id,

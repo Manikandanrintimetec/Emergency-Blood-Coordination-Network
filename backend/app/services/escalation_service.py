@@ -9,6 +9,7 @@ from app.models import BloodUnit, Hospital, Offer, Request
 from app.notifications.factory import build_notifier
 from app.rules.geo import haversine_km
 from app.rules.matching import freshness_penalty, stock_fresh_enough, unit_is_offerable
+from app.services.audit_service import log_action
 from app.services.config_service import get_or_create_config, radius_ladder
 from app.services.status_service import set_request_status
 
@@ -180,6 +181,15 @@ def expire_due_offers(db: Session) -> int:
         count += 1
         req = db.query(Request).filter(Request.id == o.request_id).first()
         if req:
+            log_action(
+                db,
+                actor_id=None,
+                action="offer.expire",
+                entity_type="offer",
+                entity_id=o.id,
+                meta={"request": req.public_code},
+                hospital_id=req.hospital_id,
+            )
             notifier = build_notifier(db)
             notifier.notify(
                 hospital_id=req.hospital_id,

@@ -5,6 +5,8 @@ type Transfer = {
   id: number;
   from_hospital_id: number;
   to_hospital_id: number;
+  from_hospital_name?: string | null;
+  to_hospital_name?: string | null;
   status: string;
   unit_code?: string | null;
 };
@@ -49,8 +51,8 @@ export function TransfersPage() {
             {(list.data || []).map((t) => (
               <tr key={t.id}>
                 <td>{t.unit_code}</td>
-                <td>{t.from_hospital_id}</td>
-                <td>{t.to_hospital_id}</td>
+                <td>{t.from_hospital_name || t.from_hospital_id}</td>
+                <td>{t.to_hospital_name || t.to_hospital_id}</td>
                 <td>
                   <span className="pill">{t.status}</span>
                 </td>

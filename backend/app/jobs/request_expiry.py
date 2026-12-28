@@ -5,7 +5,10 @@ from datetime import datetime, timezone
 from app.core.enums import OfferStatus, RequestStatus, ReservationStatus, UnitStatus
 from app.db.session import SessionLocal
 from app.models import Offer, Request, Reservation
+from app.services.audit_service import log_action
+from app.services.donor_outreach_service import close_open_invites
 from app.services.status_service import set_request_status
+from app.services.transfer_cleanup import fail_pending_transfer
 
 _KEEP_OPEN = {
     RequestStatus.DISPATCHED.value,
@@ -34,9 +37,20 @@ def expire_overdue_requests(db) -> int:
             reservation.status = ReservationStatus.RELEASED.value
             if reservation.unit and reservation.unit.status == UnitStatus.RESERVED.value:
                 reservation.unit.status = UnitStatus.AVAILABLE.value
+            fail_pending_transfer(reservation)
         for offer in db.query(Offer).filter(Offer.request_id == req.id, Offer.status == OfferStatus.OPEN.value):
             offer.status = OfferStatus.CANCELLED.value
+        close_open_invites(db, req.id)
         set_request_status(db, req, RequestStatus.EXPIRED.value)
+        log_action(
+            db,
+            actor_id=None,
+            action="request.expire",
+            entity_type="request",
+            entity_id=req.public_code,
+            meta={"shortage": req.remaining_shortage},
+            hospital_id=req.hospital_id,
+        )
         count += 1
     if count:
         db.commit()

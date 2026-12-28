@@ -58,9 +58,14 @@ export function StaffShell() {
         <NotificationBell />
         <div style={{ marginTop: "2rem" }}>
           <div className="page-sub">{user?.full_name}</div>
-          <button className="btn" onClick={logout} type="button">
-            Sign out
-          </button>
+          <div className="row">
+            <NavLink className="btn" to="/account">
+              Change password
+            </NavLink>
+            <button className="btn" onClick={logout} type="button">
+              Sign out
+            </button>
+          </div>
         </div>
       </aside>
       <main className="main">

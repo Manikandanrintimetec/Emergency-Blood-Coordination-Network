@@ -9,13 +9,15 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.enums import OfferStatus, ReservationStatus, TransferStatus, UnitStatus
 from app.models import BloodUnit, Offer, Request, Reservation, Transfer, User
+from app.rules.donor_rules import as_utc
 from app.rules.holds import hold_deadline
 from app.rules.matching import unit_is_offerable
 from app.services.audit_service import log_action
 from app.services.config_service import get_or_create_config
-from app.services.escalation_service import cancel_open_offers, start_hospital_search
+from app.services.escalation_service import cancel_open_offers
+from app.services.fulfilment_orchestrator import on_search_wave_finished
 from app.notifications.factory import build_notifier
-from app.services.request_service import recount_shortage
+from app.services.request_service import recount_shortage, resume_fulfilment
 
 
 def _notify_requesting_hospital(db: Session, req: Request, title: str, body: str) -> None:
@@ -48,8 +50,26 @@ def accept_offer(db: Session, user: User, offer_id: int, unit_codes: list[str]) 
         raise HTTPException(403, "Offer belongs to another hospital")
     if offer.status != OfferStatus.OPEN.value:
         raise HTTPException(400, f"Offer is {offer.status}")
-    if offer.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
+    if as_utc(offer.expires_at) < datetime.now(timezone.utc):
         offer.status = OfferStatus.EXPIRED.value
+        late_req = db.execute(select(Request).where(Request.id == offer.request_id).with_for_update()).scalar_one()
+        log_action(
+            db,
+            actor_id=None,
+            action="offer.expire",
+            entity_type="offer",
+            entity_id=offer.id,
+            meta={"request": late_req.public_code},
+            hospital_id=late_req.hospital_id,
+        )
+        _notify_requesting_hospital(
+            db,
+            late_req,
+            f"Offer expired for {late_req.public_code}",
+            "A hospital did not respond before the timeout. Search continues if units are still needed.",
+        )
+        db.flush()
+        on_search_wave_finished(db, late_req)
         db.commit()
         raise HTTPException(400, "Offer expired")
 
@@ -109,8 +129,6 @@ def accept_offer(db: Session, user: User, offer_id: int, unit_codes: list[str]) 
     if req.remaining_shortage == 0:
         cancel_open_offers(db, req.id)
     else:
-        from app.services.fulfilment_orchestrator import on_search_wave_finished
-
         db.flush()
         on_search_wave_finished(db, req)
 
@@ -148,8 +166,6 @@ def reject_offer(db: Session, user: User, offer_id: int, reason: str) -> Offer:
             f"Offer rejected for {req_for_notice.public_code}",
             offer.reject_reason,
         )
-    from app.services.fulfilment_orchestrator import on_search_wave_finished
-
     req = db.query(Request).filter(Request.id == offer.request_id).first()
     log_action(
         db,
@@ -184,6 +200,15 @@ def release_active_reservations_for_hospital(db: Session, hospital_id: int) -> i
         reservation.status = ReservationStatus.RELEASED.value
         if transfer and transfer.status == TransferStatus.PENDING_DISPATCH.value:
             transfer.status = TransferStatus.FAILED.value
+        log_action(
+            db,
+            actor_id=None,
+            action="reservation.release",
+            entity_type="reservation",
+            entity_id=reservation.id,
+            meta={"request": reservation.request.public_code, "reason": "Hospital suspended"},
+            hospital_id=reservation.request.hospital_id,
+        )
         touched.add(reservation.request_id)
         released += 1
 
@@ -200,7 +225,5 @@ def release_active_reservations_for_hospital(db: Session, hospital_id: int) -> i
         req = db.query(Request).filter(Request.id == request_id).first()
         if not req:
             continue
-        recount_shortage(db, req)
-        if req.remaining_shortage > 0:
-            start_hospital_search(db, req)
+        resume_fulfilment(db, req)
     return released

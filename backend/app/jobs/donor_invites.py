@@ -6,6 +6,7 @@ from app.core.enums import DonorAlertStatus, RequestStatus
 from app.db.session import SessionLocal
 from app.models import Donor, DonorAlert, Notification, Request
 from app.notifications.factory import build_notifier
+from app.services.audit_service import log_action
 from app.services.config_service import get_or_create_config
 from app.services.donor_outreach_service import maybe_next_donor_wave
 
@@ -34,8 +35,17 @@ def run_donor_invite_maintenance(db=None) -> int:
                 created = created.replace(tzinfo=timezone.utc)
             req = db.query(Request).filter(Request.id == alert.request_id).first()
             donor = db.query(Donor).filter(Donor.id == alert.donor_id).first()
-            if not req or req.status in _CLOSED or now - created >= timeout:
+            if not req or req.status in _CLOSED or req.remaining_shortage <= 0 or now - created >= timeout:
                 alert.status = DonorAlertStatus.EXPIRED.value
+                log_action(
+                    db,
+                    actor_id=None,
+                    action="donor.alert.expire",
+                    entity_type="donor_alert",
+                    entity_id=alert.id,
+                    meta={"request": req.public_code} if req else None,
+                    hospital_id=req.hospital_id if req else None,
+                )
                 changed += 1
                 if req and req.status not in _CLOSED and req.remaining_shortage > 0:
                     maybe_next_donor_wave(db, req)

@@ -193,7 +193,7 @@ def test_scenario_1_critical_request_from_alert_to_receipt(client, db_session):
     # 5. shortage reaches 0, so remaining open alerts are cancelled
     done = get_request(client, priya, req["id"])
     assert done["remaining_shortage"] == 0
-    assert done["status"] == "Fully allocated"
+    assert done["status"] == "Awaiting clinical release"
     assert not [o for o in done["offers"] if o["status"] == "Open"]
     assert track["units_required"] == 6
 
@@ -334,13 +334,13 @@ def test_scenario_2_donor_flow_to_cleared_unit(client, db_session, city_a_neg):
     low = client.post(
         f"{API}/donations/appointments/{booked[0]}/screening",
         headers=rao,
-        json={"questionnaire_complete": True, "haemoglobin_g_dl": 10.5, "decision": "temporary_deferral"},
+        json={"questionnaire_complete": True, "identity_verified": True, "haemoglobin_g_dl": 10.5, "decision": "temporary_deferral"},
     )
     assert low.status_code == 200, low.text
     good = client.post(
         f"{API}/donations/appointments/{booked[1]}/screening",
         headers=rao,
-        json={"questionnaire_complete": True, "haemoglobin_g_dl": 13.4, "decision": "eligible"},
+        json={"questionnaire_complete": True, "identity_verified": True, "haemoglobin_g_dl": 13.4, "decision": "eligible"},
     )
     assert good.status_code == 200, good.text
     # deferral frees the slot, so a replacement donor is invited when time allows
@@ -387,7 +387,7 @@ def test_failed_unit_is_discarded_and_never_offered(client, db_session, city_a_n
         client.post(
             f"{API}/donations/appointments/{appt}/screening",
             headers=rao,
-            json={"questionnaire_complete": True, "haemoglobin_g_dl": 14.0, "decision": "eligible"},
+            json={"questionnaire_complete": True, "identity_verified": True, "haemoglobin_g_dl": 14.0, "decision": "eligible"},
         ).status_code
         == 200
     )
@@ -646,10 +646,40 @@ def test_cancelling_a_request_releases_units_and_cancels_open_offers(client, db_
     for code in ("CC-1", "HOSB-1"):
         assert db_session.query(BloodUnit).filter(BloodUnit.unit_code == code).one().status == "Available", code
     assert not [r for r in after["reservations"] if r["status"] == "Active"]
+    transfers = client.get(f"{API}/transfers", headers=b).json()
+    assert not [t for t in transfers if t.get("unit_code") == "HOSB-1" and t["status"] == "Pending dispatch"]
     assert open_offers_for(client, c, req["public_code"]) == []
     tracked = client.get(f"{API}/track/{link}").json()
     assert tracked["status"] == "Cancelled"
     assert tracked["units_allocated"] == 0
+
+
+def test_cancel_after_clinical_release_is_refused_and_units_stay_put(client, db_session):
+    add_hospital(db_session, "Hospital B", 13.10, 80.22, units=1, prefix="HOSB")
+    priya = staff(client, "priya@citycare.test")
+    rao = staff(client, "rao@citycare.test")
+    req = new_request(client, priya, units=2, priority="critical")
+    b = staff(client, "officer@hospital-b.test")
+    assert accept(client, b, open_offer(client, b, req["public_code"])["id"], ["HOSB-1"]).status_code == 200
+    assert client.post(f"{API}/requests/{req['id']}/clinical-release/approve", headers=rao).status_code == 200
+
+    refused = client.post(f"{API}/requests/{req['id']}/cancel", headers=priya)
+    assert refused.status_code == 400
+    assert "before clinical release" in refused.json()["detail"].lower()
+
+    after = get_request(client, priya, req["id"])
+    assert after["status"] == "Released for dispatch"
+    assert db_session.query(BloodUnit).filter(BloodUnit.unit_code == "CC-1").one().status == "Received"
+    assert db_session.query(BloodUnit).filter(BloodUnit.unit_code == "HOSB-1").one().status == "Reserved"
+
+
+def test_cancel_of_an_already_cancelled_request_is_refused(client, db_session):
+    priya = staff(client, "priya@citycare.test")
+    req = new_request(client, priya, units=1, priority="critical")
+    assert client.post(f"{API}/requests/{req['id']}/cancel", headers=priya).status_code == 200
+    again = client.post(f"{API}/requests/{req['id']}/cancel", headers=priya)
+    assert again.status_code == 400
+    assert db_session.query(BloodUnit).filter(BloodUnit.unit_code == "CC-1").one().status == "Available"
 
 
 def test_a_released_unit_can_be_reserved_again_by_a_new_request(client, db_session):
@@ -703,7 +733,7 @@ def test_partial_reservation_expiry_marks_request_partially_fulfilled(client, db
     b = staff(client, "officer@hospital-b.test")
     assert accept(client, b, open_offer(client, b, req["public_code"])["id"], ["HOSB-1"]).status_code == 200
     filled = get_request(client, priya, req["id"])
-    assert filled["status"] == "Fully allocated"
+    assert filled["status"] == "Awaiting clinical release"
     token = client.post(f"{API}/requests/{req['id']}/tracking-link", headers=priya).json()["tracking_token"]
 
     own = (
@@ -762,8 +792,8 @@ def test_only_the_medical_officer_can_approve_release_and_only_when_fully_alloca
     assert short.status_code == 400
 
 
-def test_same_person_accepting_and_releasing_is_flagged_in_the_audit_log(client, db_session):
-    """If the person who accepted the offer also approves its release, the audit log flags it."""
+def test_independent_medical_officer_release_is_not_flagged(client, db_session):
+    """A medical officer who took no earlier step on the request is not flagged."""
     add_user(db_session, "dual@citycare.test", RoleName.MEDICAL_OFFICER.value, db_session.query(Hospital).filter(Hospital.name == "City Care").one().id)
     priya = staff(client, "priya@citycare.test")
     req = new_request(client, priya, units=1, priority="critical")  # fully reserved from own stock

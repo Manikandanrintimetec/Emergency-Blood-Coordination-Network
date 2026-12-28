@@ -2,6 +2,16 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getUser } from "../../shared/api/client";
+import { localInputValue, utcOffsetMinutes } from "../../shared/date";
+
+type Draft = {
+  blood_group: string;
+  component: string;
+  units_required: number;
+  priority: string;
+  needed_by: string;
+  notes: string;
+};
 
 type RequestRow = {
   id: number;
@@ -15,10 +25,34 @@ type RequestRow = {
   needed_by: string;
 };
 
+const HOUR_MS = 3600_000;
+
+function hoursFromNow(hours: number): string {
+  return localInputValue(new Date(Date.now() + hours * HOUR_MS));
+}
+
+function draftToForm(draft: Draft) {
+  const neededBy = new Date(draft.needed_by);
+  return {
+    blood_group: draft.blood_group,
+    component: draft.component,
+    units_required: draft.units_required,
+    priority: draft.priority,
+    needed_by: Number.isNaN(neededBy.getTime()) ? hoursFromNow(48) : localInputValue(neededBy),
+    notes: draft.notes || "",
+  };
+}
+
 export function RequestsPage() {
   const qc = useQueryClient();
   const roles = getUser()?.roles || [];
   const canCreate = roles.includes("blood_bank_officer") || roles.includes("hospital_admin");
+  const donorRules = useQuery({
+    queryKey: ["donor-outreach-rules"],
+    queryFn: () => api<{ donor_lead_time_hours: number }>("/api/v1/donor-outreach/rules"),
+    enabled: canCreate,
+  });
+  const leadHours = donorRules.data?.donor_lead_time_hours;
   const list = useQuery({
     queryKey: ["requests"],
     queryFn: () => api<RequestRow[]>("/api/v1/requests"),
@@ -29,7 +63,7 @@ export function RequestsPage() {
     component: "RED_CELLS",
     units_required: 6,
     priority: "critical",
-    needed_by: new Date(Date.now() + 2 * 3600_000).toISOString().slice(0, 16),
+    needed_by: hoursFromNow(2),
     notes: "Trauma case",
   });
   const [error, setError] = useState("");
@@ -39,22 +73,8 @@ export function RequestsPage() {
     const raw = sessionStorage.getItem("ebcn_ai_draft");
     if (!raw) return;
     sessionStorage.removeItem("ebcn_ai_draft");
-    const draft = JSON.parse(raw) as {
-      blood_group: string;
-      component: string;
-      units_required: number;
-      priority: string;
-      needed_by: string;
-      notes: string;
-    };
-    setForm({
-      blood_group: draft.blood_group,
-      component: draft.component,
-      units_required: draft.units_required,
-      priority: draft.priority,
-      needed_by: String(draft.needed_by).slice(0, 16),
-      notes: draft.notes || "",
-    });
+    const draft = JSON.parse(raw) as Draft;
+    setForm(draftToForm(draft));
     if (draft.notes) setDraftText(draft.notes);
   }, []);
 
@@ -76,6 +96,26 @@ export function RequestsPage() {
     onError: (e: Error) => setError(e.message),
   });
 
+  const fillDraft = useMutation({
+    mutationFn: () =>
+      api<Draft>("/api/v1/ai/draft-request", {
+        method: "POST",
+        body: JSON.stringify({ text: draftText, utc_offset_minutes: utcOffsetMinutes() }),
+      }),
+    onSuccess: (draft) => setForm(draftToForm(draft)),
+  });
+
+  const [openedAt] = useState(() => Date.now());
+  const hoursAhead = (new Date(form.needed_by).getTime() - openedAt) / HOUR_MS;
+  const tooSoonForDonors = leadHours !== undefined && form.priority !== "critical" && hoursAhead < leadHours;
+  const plannedNeededBy = () => hoursFromNow((leadHours ?? 0) + 24);
+
+  function changePriority(priority: string) {
+    const moveToPlanned =
+      priority === "normal" && leadHours !== undefined && !(hoursAhead >= leadHours);
+    setForm({ ...form, priority, needed_by: moveToPlanned ? plannedNeededBy() : form.needed_by });
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     create.mutate();
@@ -93,31 +133,11 @@ export function RequestsPage() {
         <p className="page-sub">AI only fills the form. You confirm before the request is created.</p>
         <div className="row">
           <input value={draftText} onChange={(e) => setDraftText(e.target.value)} style={{ flex: 1 }} />
-          <button
-            className="btn"
-            type="button"
-            onClick={async () => {
-              const draft = await api<{
-                blood_group: string;
-                component: string;
-                units_required: number;
-                priority: string;
-                needed_by: string;
-                notes: string;
-              }>("/api/v1/ai/draft-request", { method: "POST", body: JSON.stringify({ text: draftText }) });
-              setForm({
-                blood_group: draft.blood_group,
-                component: draft.component,
-                units_required: draft.units_required,
-                priority: draft.priority,
-                needed_by: draft.needed_by.slice(0, 16),
-                notes: draft.notes,
-              });
-            }}
-          >
-            Fill form
+          <button className="btn" type="button" disabled={fillDraft.isPending} onClick={() => fillDraft.mutate()}>
+            {fillDraft.isPending ? "Drafting…" : "Fill form"}
           </button>
         </div>
+        {fillDraft.error && <p className="error" role="alert">{fillDraft.error.message}</p>}
       </div>
       <div className="panel">
         <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Create request</h2>
@@ -157,7 +177,7 @@ export function RequestsPage() {
             Priority
             <select
               value={form.priority}
-              onChange={(e) => setForm({ ...form, priority: e.target.value })}
+              onChange={(e) => changePriority(e.target.value)}
             >
               <option value="critical">critical</option>
               <option value="urgent">urgent</option>
@@ -172,6 +192,16 @@ export function RequestsPage() {
               onChange={(e) => setForm({ ...form, needed_by: e.target.value })}
             />
           </label>
+          {tooSoonForDonors && (
+            <div className="row">
+              <span className="page-sub">
+                Donors can be asked only when Needed by is at least {leadHours} hours away.
+              </span>
+              <button className="btn" type="button" onClick={() => setForm({ ...form, needed_by: plannedNeededBy() })}>
+                Use a planned date
+              </button>
+            </div>
+          )}
           <label>
             Notes
             <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />

@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../shared/api/client";
+import { utcOffsetMinutes } from "../../shared/date";
 
 type Draft = {
   blood_group: string;
@@ -43,7 +44,7 @@ export function AssistantPage() {
     try {
       const data = await api<ChatReply>("/api/v1/ai/chat", {
         method: "POST",
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, utc_offset_minutes: utcOffsetMinutes() }),
       });
       setMessages((prev) => [...prev, { role: "assistant", text: data.reply, draft: data.draft }]);
     } catch (err) {

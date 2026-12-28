@@ -6,12 +6,20 @@ from sqlalchemy.orm import Session
 
 from app.api.serializers import serialize_request
 from app.core.deps import require_roles
-from app.core.enums import BloodGroup, Component, HospitalStatus, Priority, RequestStatus, ReservationStatus, RoleName
+from app.core.enums import (
+    ALLOCATED_RESERVATION_STATUSES,
+    BloodGroup,
+    Component,
+    HospitalStatus,
+    Priority,
+    RequestStatus,
+    RoleName,
+)
 from app.db.session import get_db
 from app.models import Hospital, Request, User
 from app.schemas.common import InputModel, ensure_future
 from app.services.audit_service import log_action
-from app.services.escalation_service import start_hospital_search
+from app.services.fulfilment_orchestrator import start_fulfilment
 from app.services.request_service import get_request, reserve_own_stock
 from app.services.status_service import set_request_status
 from app.services.tracking_service import find_by_token, issue_tracking_link, revoke_active_links
@@ -104,10 +112,17 @@ def verify_public(
         raise HTTPException(400, "This hospital is not active")
     # A verified family request now follows the same hospital-first path as a staff request.
     set_request_status(db, req, RequestStatus.SEARCHING.value)
-    reserve_own_stock(db, req)
+    own_reserved = reserve_own_stock(db, req)
     if req.remaining_shortage > 0:
-        start_hospital_search(db, req)
-    log_action(db, actor_id=user.id, action="public_request.verify", entity_type="request", entity_id=req.public_code)
+        start_fulfilment(db, req)
+    log_action(
+        db,
+        actor_id=user.id,
+        action="public_request.verify",
+        entity_type="request",
+        entity_id=req.public_code,
+        meta={"own_reserved": own_reserved},
+    )
     db.commit()
     return serialize_request(get_request(db, req.id), db)
 
@@ -124,8 +139,18 @@ def reject_public(
         raise HTTPException(404, "Request not found")
     if req.hospital_id != user.hospital_id:
         raise HTTPException(403, "Not your hospital")
+    if req.status != RequestStatus.PENDING_VERIFICATION.value:
+        raise HTTPException(400, "Request is not pending verification")
     set_request_status(db, req, RequestStatus.REJECTED.value)
     req.notes = (req.notes or "") + f" | Rejected: {body.reason.strip()}"
+    log_action(
+        db,
+        actor_id=user.id,
+        action="public_request.reject",
+        entity_type="request",
+        entity_id=req.public_code,
+        meta={"reason": body.reason.strip()},
+    )
     db.commit()
     return {"id": req.id, "status": req.status}
 
@@ -153,7 +178,7 @@ def track(token: str, db: Session = Depends(get_db)):
     allocated = sum(
         1
         for reservation in req.reservations
-        if reservation.status in {ReservationStatus.ACTIVE.value, ReservationStatus.COMMITTED.value}
+        if reservation.status in ALLOCATED_RESERVATION_STATUSES
     )
     return TrackOut(
         status=req.status,

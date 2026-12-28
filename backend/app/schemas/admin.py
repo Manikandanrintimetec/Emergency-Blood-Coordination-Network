@@ -40,8 +40,8 @@ class HospitalProfileUpdate(BaseModel):
 
 
 class StaffCreate(InputModel):
-    email: str
-    full_name: str
+    email: str = Field(min_length=3, max_length=255, pattern=r"^\s*[^@\s]+@[^@\s]+\s*$")
+    full_name: str = Field(min_length=1, max_length=255)
     password: str
     roles: list[RoleName] = Field(min_length=1)
 
@@ -49,6 +49,20 @@ class StaffCreate(InputModel):
     @classmethod
     def password_is_strong(cls, value: str) -> str:
         return validate_password_strength(value)
+
+
+class StaffUpdate(InputModel):
+    roles: list[RoleName] | None = Field(default=None, min_length=1)
+    is_active: bool | None = None
+
+
+class StaffOut(BaseModel):
+    id: int
+    email: str
+    full_name: str
+    hospital_id: int | None
+    roles: list[str]
+    is_active: bool
 
 
 PositiveInt = Annotated[int, Field(ge=1)]
@@ -71,6 +85,8 @@ class NetworkConfigUpdate(BaseModel):
     tracking_link_ttl_hours: PositiveInt | None = None
     hold_cutoff_before_needed_by_minutes: int | None = Field(default=None, ge=0)
     donor_invite_timeout_hours: PositiveInt | None = None
+    donor_max_radius_km: PositiveInt | None = None
+    temporary_deferral_days: PositiveInt | None = None
 
 
 class NetworkConfigOut(ORMModel):
@@ -90,3 +106,5 @@ class NetworkConfigOut(ORMModel):
     tracking_link_ttl_hours: int
     hold_cutoff_before_needed_by_minutes: int
     donor_invite_timeout_hours: int
+    donor_max_radius_km: int
+    temporary_deferral_days: int

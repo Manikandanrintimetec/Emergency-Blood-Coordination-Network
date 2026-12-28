@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from app.core.enums import RequestStatus
 from app.models import Request
 from app.notifications.factory import build_notifier
 
@@ -11,6 +12,8 @@ def set_request_status(db: Session, req: Request, status: str) -> None:
         return
     req.status = status
     req.status_changed_at = datetime.now(timezone.utc)
+    if status == RequestStatus.AWAITING_CLINICAL_RELEASE.value and req.fully_allocated_at is None:
+        req.fully_allocated_at = req.status_changed_at
     _notify_family(db, req)
 
 

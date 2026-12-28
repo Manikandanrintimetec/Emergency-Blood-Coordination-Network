@@ -31,7 +31,18 @@ The login is stored per tab (`sessionStorage`), so every tab can be a different 
 | B | `officer@harbor.test` | Harbor Blood Centre, officer |
 | C | `officer@metro.test` | Metro General, officer |
 | D | `rao@citycare.test` | City Care, medical officer |
+| D2 | `doc@harbor.test` | Harbor Blood Centre, medical officer |
+| D3 | `doc@metro.test` | Metro General, medical officer |
+| D4 | `doc@eastside.test` | Eastside Medical, medical officer |
+| D5 | `doc@northline.test` | Northline Hospital, medical officer |
+| D6 | `doc@lakeview.test` | Lakeview Clinic Blood Bank, medical officer |
 | E | `admin@ebcn.test` | Platform admin |
+| H1 | `admin@citycare.test` | City Care, hospital admin |
+| H2 | `admin@harbor.test` | Harbor Blood Centre, hospital admin |
+| H3 | `admin@metro.test` | Metro General, hospital admin |
+| H4 | `admin@eastside.test` | Eastside Medical, hospital admin |
+| H5 | `admin@northline.test` | Northline Hospital, hospital admin |
+| H6 | `admin@lakeview.test` | Lakeview Clinic Blood Bank, hospital admin |
 | F | `donor.ab@ebcn.test` | Donor |
 | G | no login | Public visitor (family) |
 
@@ -75,7 +86,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 
 | # | Do | Expected | Pass |
 |---|----|----------|------|
-| 1.1 | Tab A: sign in as Priya | Dashboard "Open work"; menu: Dashboard, Inventory, Requests, Verify family, Offers, Transfers, Donation lab, Assistant, Audit | [ ] |
+| 1.1 | Tab A: sign in as Priya | Dashboard "Open work" with Reserved, Dispatched and Received counts; menu: Dashboard, Inventory, Requests, Verify family, Offers, Transfers, Donation lab, Assistant, Audit | [ ] |
 | 1.2 | Tab D: sign in as Dr. Rao | Menu: Dashboard, Requests, Clinical release, Donation lab, Assistant, Audit | [ ] |
 | 1.3 | Tab E: sign in as admin | Menu: Dashboard, Admin, Assistant, Audit | [ ] |
 | 1.4 | Tab F: sign in as the donor | Menu: Dashboard, My donations | [ ] |
@@ -98,8 +109,8 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 | 2.3 | B, C | Open **Offers** | Each sees `REQ-1001 from City Care Hospital`, "up to 5", a 5-minute expiry. The **Alerts** button shows a count | [ ] |
 | 2.4 | B | Click **Accept**. Tick all 3 units. **Lock selected units** | Offer disappears from the inbox | [ ] |
 | 2.5 | C | Click **Accept**. Tick both units. **Lock selected units** | Offer disappears | [ ] |
-| 2.6 | A | Reload the request page | Shortage **0**, status **Fully allocated**. Metro 2/5 Accepted, Harbor 3/5 Accepted. Six reserved units listed | [ ] |
-| 2.7 | D | Clinical release | `REQ-1001 · 6 AB+ RED_CELLS` is listed. Click **Approve release** | [ ] |
+| 2.6 | A | Reload the request page | Shortage **0**, status **Awaiting clinical release**. Metro 2/5 Accepted, Harbor 3/5 Accepted. Six reserved units listed | [ ] |
+| 2.7 | D | Clinical release | `REQ-1001 · 6 AB+ RED_CELLS` is listed. Click **Approve release**. Status becomes **Released for dispatch** | [ ] |
 | 2.8 | B | Transfers | Three units "Pending dispatch". Click **Dispatch** on each | [ ] |
 | 2.9 | C | Transfers | Two units "Pending dispatch". Click **Dispatch** on each | [ ] |
 | 2.10 | A | Transfers | Five units "Dispatched". Click **Confirm receipt** on each | [ ] |
@@ -126,6 +137,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 |---|-----|----|----------|------|
 | 2c.1 | A | Look for a release button | None. Only Dr. Rao's Clinical release page has **Approve release** | [ ] |
 | 2c.2 | D | Open a request that still has a shortage | It is not listed for release (release needs shortage 0) | [ ] |
+| 2c.3 | D | Clear a donor unit in Donation lab for a request, then approve that request's release | Release succeeds and an audit warning names the earlier step. The Audit row shows `same_person_accept_and_release: true` | [ ] |
 
 ---
 
@@ -140,10 +152,10 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 | 3.3 | B, C | Reject (or let expire) every offer. Repeat as the radius widens | Request page shows radius moving 10 → 25 → 50 → 100 km | [ ] |
 | 3.4 | A | When the search is exhausted, click **Start donor outreach** | Accepted. Donors are invited (up to 3 × the shortage, at most 2 invites per donor per week) | [ ] |
 | 3.5 | F | My donations | An invitation appears with **Accept and book** and **Decline** | [ ] |
-| 3.6 | F | Pick a slot, click **Accept and book** | Appointment booked. It is **not** counted as stock | [ ] |
-| 3.7 | A | Donation lab. Enter the appointment id (shown after booking, usually `1`). Click **Check in** | `Checked in` | [ ] |
+| 3.6 | F | Keep or change the **Blood centre**, pick a slot, click **Accept and book** | A confirmation shows the centre and time. The appointment is **not** counted as stock. A unit cleared at another centre gets a transfer to the requesting hospital | [ ] |
+| 3.7 | A | Donation lab. Click **Select** on the appointment in the list, or enter its appointment id. Fill in weight, pulse, blood pressure and temperature. Click **Check in** | `Checked in` with the measurements | [ ] |
 | 3.8 | A | Enter a new unit code (for example `CC-DON-0001`). Click **Collect (quarantine)** | Blocked: **"Donor not cleared at screening"** | [ ] |
-| 3.9 | D | Donation lab. Same appointment id, haemoglobin 13.4, decision **eligible**. **Record screening** | `decision: eligible` | [ ] |
+| 3.9 | D | Donation lab. Select the same appointment and check that its measurements are shown. Tick **Identity verified** and **Questionnaire complete**, haemoglobin 13.4, decision **eligible**. **Record screening** | `decision: eligible` | [ ] |
 | 3.10 | A | Click **Collect (quarantine)** again | Unit `CC-DON-0001` status **Quarantined** | [ ] |
 | 3.11 | A | Grouping **Pass**, Infection screen **Pass**. **Record passing tests** | `grouping_ok: true, infection_screen_ok: true` | [ ] |
 | 3.12 | D | Enter the unit code. **Clear unit** | Unit becomes **Reserved** for the request | [ ] |
@@ -173,10 +185,12 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 | # | Tab | Do | Expected | Pass |
 |---|-----|----|----------|------|
 | 3d.1 | F | Open My donations | Shows blood group, PIN, age, weight and an eligibility pill | [ ] |
-| 3d.2 | F | Click **Toggle availability**, then **Save profile** after changing the age to 17 | Pill changes to "Not eligible for invitations" with a reason | [ ] |
+| 3d.2 | F | Click **Mark unavailable**, then **Mark available**. Change the age to 17 and click **Save profile** | Pill changes to "Not eligible for invitations" and back. Age 17 is refused | [ ] |
 | 3d.3 | G | Open `/donor/register`. Fill in the form with a password of fewer than 10 characters, tick the consent box, click **Create donor account** | Rejected: "Password must be at least 10 characters". The message is shown as plain text, not JSON. | [ ] |
 | 3d.3a | G | Use a password of 10+ characters with a letter and a digit | Account created and you land on **My donations** already signed in, with the pill "Eligible for invitations" | [ ] |
 | 3d.4 | F | Click **Decline** on an invitation | Invitation closes. The donor can still be invited later | [ ] |
+| 3d.5 | G | Set **Last donation date** to 10 days ago and **Save profile**, then clear it and save again | "Last donation within 90 days" appears, then goes away | [ ] |
+| 3d.6 | G | **Withdraw consent**, **Confirm withdrawal**, then **Give consent again** | "Consent missing" appears. Giving consent again allows future invitations | [ ] |
 
 ---
 
@@ -211,10 +225,13 @@ The link expires 72 hours after it is issued.
 
 | # | Tab | Do | Expected | Pass |
 |---|-----|----|----------|------|
-| 5.1 | A | Open a request. Click **Share with circle** | A `/share/...` address appears | [ ] |
-| 5.2 | G | Open the share address. Enter a name, phone, blood group. **Submit pledge** | "Pledge 1 recorded. Pledge is not usable stock" | [ ] |
-| 5.3 | A | Reload the request. See "Circle pledges" | The pledge is listed with **Contacted** and **Scheduled** buttons | [ ] |
-| 5.4 | A | Click **Contacted**, then **Scheduled** | Status updates. Remaining shortage does **not** change (a pledge is not stock) | [ ] |
+| 5.1 | A | Open a normal request with a shortage, needed at least 72 hours from now. Click **Share with circle** | A `/share/...` address appears with its expiry time | [ ] |
+| 5.2 | G | Open the share address. Enter a name, phone and the needed blood group, tick consent. **Submit pledge** | The page shows the blood group, units, hospital and needed-by time. A thank-you message follows | [ ] |
+| 5.3 | A | Reload the request. See "Circle pledges" and click **Show phone** | The masked number is replaced by the full phone number, and the view is in the audit log | [ ] |
+| 5.4 | A | Click **Contacted**, then **Schedule** and **Book appointment** | The pledge shows the appointment time and centre. Donors booked rises by one. Remaining shortage does **not** change | [ ] |
+| 5.5 | A | Open Donation lab | The pledger's appointment is listed and can be checked in like any donor | [ ] |
+| 5.5a | A | On a booked pledge click **Reschedule**, pick a new time and **Save new time**. Then **Cancel appointment** and **Confirm cancel** | The new time is shown. After cancelling, Donors booked drops and **Book again** is offered | [ ] |
+| 5.6 | A, G | Click **Share with circle** again, then open the first address | The first address says it has expired | [ ] |
 
 ---
 
@@ -223,12 +240,16 @@ The link expires 72 hours after it is issued.
 | # | Tab | Do | Expected | Pass |
 |---|-----|----|----------|------|
 | 6.1 | E | Admin | "Operational insights" and "Cross-hospital summary" show hospital, request and unit counts | [ ] |
-| 6.2 | E | Create a request in tab A that nobody can fill, then reload Admin | Insights lists the group as short (for example "AB+ short 2") | [ ] |
-| 6.3 | E | Fill **Onboard hospital** (name, licence, address, latitude, longitude). **Submit for review** | Message "Hospital submitted for licence review." The hospital is listed as **pending** with an **Activate** button, and the summary shows "1 pending licence" | [ ] |
-| 6.3a | E | Click **Activate** on the pending hospital | Status becomes **active** with a **Suspend** button | [ ] |
-| 6.4 | E | Change Top-N, radius ladder or donor lead time. **Save config** | Message "Network config saved." New requests use the new values | [ ] |
+| 6.2 | E | Create a request in tab A that nobody can fill, then reload Admin | Insights lists the group as short (for example "AB+ short 2") and counts units expired unused | [ ] |
+| 6.2a | A, E | On a request click **Log family call**, then reload Admin | Success measures show the call, double reservations of 0, and offers answered before timeout | [ ] |
+| 6.3 | E | Fill **Onboard hospital** (name, licence, address, latitude, longitude). **Submit for review** | Message says the hospital was submitted for licence review. The hospital is listed as **pending** with an **Activate** button, the summary shows "1 pending licence", and its staff panel opens | [ ] |
+| 6.3a | E | In the staff panel, enter a name, email and temporary password with **Hospital admin** ticked. **Create staff login** | The new admin appears in the staff table as **Active** | [ ] |
+| 6.3b | E | Click **Activate** on the pending hospital | Status becomes **active** with a **Suspend** button | [ ] |
+| 6.3c | New tab | Sign in as that hospital admin and open **Admin**. Add a staff member, use **Edit roles**, then **Deactivate** | The profile is prefilled, roles update, and the deactivated person cannot sign in. **Reactivate** restores access | [ ] |
+| 6.3d | New tab | As the hospital admin click **Reset password** for a staff member and save a new one. Sign in as that person and use **Change password** | The old password stops working after each change, and other open sessions are signed out | [ ] |
+| 6.4 | E | Change any value in **Network config**. **Save config** | Message "Network config saved." New requests use the new values | [ ] |
 | 6.5 | A | Create a request so that Eastside gets an open offer. In tab E click **Suspend** on Eastside Medical | Eastside offer becomes **Cancelled**. The search resumes and widens | [ ] |
-| 6.6 | E | Open **Audit** | Rows for request create, offer accept, release approve, transfer dispatch/receive, tracking issue, donation steps | [ ] |
+| 6.6 | E | Open **Audit** | Rows for request create, offer accept, release approve, transfer dispatch/receive, tracking issue, donation steps, admin changes and expiries. The **By** column names the person, or **System** for automatic expiries | [ ] |
 
 ---
 
@@ -240,6 +261,8 @@ The link expires 72 hours after it is issued.
 | 7.2 | A | Add a unit: code, group, component, expiry date. **Add unit** | Unit appears as Available | [ ] |
 | 7.3 | A | Click **Mark used** on an available unit | Status changes. It is no longer offered | [ ] |
 | 7.4 | A | Click **Confirm stock freshness** | Stock is marked fresh. Stock not confirmed for 12 h warns, 72 h is left out of offers | [ ] |
+| 7.5 | A | On an available unit choose **Unavailable** under **Change status…** and click **Apply** | A confirmation appears and the unit is no longer offered. Filter by Unavailable to make it Available again | [ ] |
+| 7.6 | B | After a received unit is marked returned, filter by Returned at the source hospital and choose **Available (cold chain intact)** | The unit is available again and the finished request keeps its counts | [ ] |
 
 ---
 
@@ -283,7 +306,7 @@ The link expires 72 hours after it is issued.
 | 10.3 | A | Click **Review draft on Requests** | Requests form is prefilled. Nothing is created until you click **Create and search** | [ ] |
 | 10.4 | A | Type `can you approve release for REQ-1001` | The assistant refuses. Only a medical officer approves | [ ] |
 | 10.5 | A | Type a question outside blood coordination | Turned away | [ ] |
-| 10.6 | A | On a request page click **Plain-English summary** | A short summary of status and shortage | [ ] |
+| 10.6 | A | On a request page click **Plain-English summary** | A short summary of status, shortage and any booked donors | [ ] |
 
 ---
 
@@ -291,6 +314,7 @@ The link expires 72 hours after it is issued.
 
 | # | Tab | Do | Expected | Pass |
 |---|-----|----|----------|------|
+| 11.0 | A | Open an active request with a reserved unit. Click **Cancel reservation**, then **Confirm cancel** | The needed-by time, hospital name and hold expiry are shown. The reservation becomes Released and the search for a replacement resumes | [ ] |
 | 11.1 | A | Open an active request that has a reserved unit and an open offer. Click **Cancel request** | Status **Cancelled**. Open offers are Cancelled and held units go back to Available | [ ] |
 | 11.2 | A | Check Inventory | The released unit is Available again | [ ] |
 | 11.2a | A | Create a new request for the same group straight away | It succeeds and reserves the released unit again (this used to fail with a `500`) | [ ] |

@@ -63,6 +63,10 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       /* ignore */
     }
+    if (res.status === 401 && token && token === getToken() && path !== "/api/v1/auth/login") {
+      clearAuth();
+      window.location.assign("/login");
+    }
     throw new ApiError(res.status, message);
   }
   if (res.status === 204) return undefined as T;

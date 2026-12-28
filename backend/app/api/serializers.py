@@ -2,12 +2,24 @@
 
 from sqlalchemy.orm import Session
 
-from app.core.enums import ReservationStatus, UnitStatus
-from app.models import Appointment, BloodUnit, Donation, DonorAlert, Offer, Request
+from app.core.enums import (
+    ALLOCATED_RESERVATION_STATUSES,
+    AppointmentStatus,
+    DonorAlertStatus,
+    ReservationStatus,
+    UnitStatus,
+)
+from app.models import Appointment, BloodUnit, Donation, DonorAlert, Offer, Request, Reservation
 from app.schemas.requests import OfferOut, RequestOut, ReservationOut
 from app.services.tracking_service import active_tracking_link
 
-LIVE_RESERVATION_STATUSES = {ReservationStatus.ACTIVE.value, ReservationStatus.COMMITTED.value}
+LIVE_RESERVATION_STATUSES = set(ALLOCATED_RESERVATION_STATUSES)
+
+
+def _reservation_unit_status(reservation: Reservation) -> str | None:
+    if reservation.status == ReservationStatus.RETURNED.value:
+        return UnitStatus.RETURNED.value
+    return reservation.unit.status if reservation.unit else None
 
 
 def offer_to_out(offer: Offer) -> OfferOut:
@@ -37,6 +49,24 @@ def _count_units_in_testing(db: Session, request_id: int) -> int:
     )
 
 
+def _donor_progress(db: Session, request_id: int) -> tuple[int, int]:
+    invited = (
+        db.query(DonorAlert)
+        .filter(DonorAlert.request_id == request_id, DonorAlert.status == DonorAlertStatus.INVITED.value)
+        .count()
+    )
+    booked = (
+        db.query(Appointment)
+        .join(DonorAlert, Appointment.donor_alert_id == DonorAlert.id)
+        .filter(
+            DonorAlert.request_id == request_id,
+            Appointment.status.in_([AppointmentStatus.BOOKED.value, AppointmentStatus.CHECKED_IN.value]),
+        )
+        .count()
+    )
+    return invited, booked
+
+
 def serialize_request(req: Request, db: Session | None = None) -> RequestOut:
     hospital_reserved = 0
     donor_reserved = 0
@@ -48,6 +78,7 @@ def serialize_request(req: Request, db: Session | None = None) -> RequestOut:
         else:
             hospital_reserved += 1
     live_allocated = hospital_reserved + donor_reserved
+    invited, booked = _donor_progress(db, req.id) if db is not None else (0, 0)
     return RequestOut(
         id=req.id,
         public_code=req.public_code,
@@ -65,8 +96,11 @@ def serialize_request(req: Request, db: Session | None = None) -> RequestOut:
         hospital_reserved=hospital_reserved,
         donor_units_reserved=donor_reserved,
         donor_units_in_testing=_count_units_in_testing(db, req.id) if db is not None else 0,
+        donors_invited=invited,
+        donors_booked=booked,
         notes=req.notes,
         tracking_link_active=bool(db and active_tracking_link(db, req.id)),
+        family_calls=req.family_calls or 0,
         offers=[offer_to_out(o) for o in req.offers],
         reservations=[
             ReservationOut(
@@ -74,8 +108,9 @@ def serialize_request(req: Request, db: Session | None = None) -> RequestOut:
                 unit_id=r.unit_id,
                 unit_code=r.unit.unit_code if r.unit else None,
                 hospital_id=r.hospital_id,
+                hospital_name=r.hospital.name if r.hospital else None,
                 status=r.status,
-                unit_status=r.unit.status if r.unit else None,
+                unit_status=_reservation_unit_status(r),
                 hold_expires_at=r.hold_expires_at,
             )
             for r in req.reservations

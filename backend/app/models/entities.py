@@ -85,6 +85,8 @@ class NetworkConfig(Base):
     tracking_link_ttl_hours: Mapped[int] = mapped_column(Integer, default=72)
     hold_cutoff_before_needed_by_minutes: Mapped[int] = mapped_column(Integer, default=0)
     donor_invite_timeout_hours: Mapped[int] = mapped_column(Integer, default=24)
+    donor_max_radius_km: Mapped[int] = mapped_column(Integer, default=50)
+    temporary_deferral_days: Mapped[int] = mapped_column(Integer, default=90)
 
 
 class BloodUnit(Base):
@@ -125,6 +127,8 @@ class Request(Base):
     contact_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     is_public_submission: Mapped[bool] = mapped_column(Boolean, default=False)
     status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fully_allocated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    family_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     hospital: Mapped[Hospital] = relationship()
@@ -174,6 +178,7 @@ class Reservation(Base):
 
     request: Mapped[Request] = relationship(back_populates="reservations")
     unit: Mapped[BloodUnit] = relationship()
+    hospital: Mapped[Hospital] = relationship()
     transfer: Mapped[Transfer | None] = relationship(back_populates="reservation", uselist=False)
 
 
@@ -225,6 +230,11 @@ class Appointment(Base):
     blood_centre_id: Mapped[int] = mapped_column(ForeignKey("hospitals.id"))
     slot_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(32), default="Booked")
+    weight_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    systolic_bp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    diastolic_bp: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pulse_bpm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    temperature_c: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class DonorScreening(Base):
@@ -290,6 +300,7 @@ class AuditLog(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    hospital_id: Mapped[int | None] = mapped_column(ForeignKey("hospitals.id"), nullable=True, index=True)
     action: Mapped[str] = mapped_column(String(128))
     entity_type: Mapped[str] = mapped_column(String(64))
     entity_id: Mapped[str] = mapped_column(String(64))
@@ -304,6 +315,7 @@ class ShareLink(Base):
     request_id: Mapped[int] = mapped_column(ForeignKey("requests.id"))
     token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -314,7 +326,9 @@ class Pledge(Base):
     share_link_id: Mapped[int] = mapped_column(ForeignKey("share_links.id"))
     name: Mapped[str] = mapped_column(String(128))
     contact_masked: Mapped[str] = mapped_column(String(64))
+    contact_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     blood_group: Mapped[str | None] = mapped_column(String(8), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="pledged")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    appointment_id: Mapped[int | None] = mapped_column(ForeignKey("donation_appointments.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

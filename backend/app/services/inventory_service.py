@@ -6,22 +6,8 @@ from sqlalchemy.orm import Session
 from app.core.enums import ReservationStatus, UnitStatus
 from app.models import BloodUnit, Hospital, Reservation, User
 from app.rules.matching import unit_is_offerable
+from app.rules.unit_status import manual_status_options
 from app.services.audit_service import log_action
-
-# Manual stock changes only. Reservation, dispatch, receipt and clinical outcomes stay on their own paths.
-_MANUAL_STATUS_CHANGES = {
-    UnitStatus.AVAILABLE.value: {
-        UnitStatus.QUARANTINED.value,
-        UnitStatus.UNAVAILABLE.value,
-        UnitStatus.DISCARDED.value,
-    },
-    UnitStatus.UNAVAILABLE.value: {
-        UnitStatus.AVAILABLE.value,
-        UnitStatus.QUARANTINED.value,
-        UnitStatus.DISCARDED.value,
-    },
-    UnitStatus.QUARANTINED.value: {UnitStatus.DISCARDED.value},
-}
 
 
 def add_unit(
@@ -89,8 +75,10 @@ def _unit_for_hospital(db: Session, user: User, unit_code: str) -> BloodUnit:
 
 def update_unit_status(db: Session, user: User, unit_code: str, status: str) -> BloodUnit:
     unit = _unit_for_hospital(db, user, unit_code)
-    allowed = _MANUAL_STATUS_CHANGES.get(unit.status, set())
-    if status not in allowed:
+    db.refresh(unit, with_for_update=True)
+    if status == UnitStatus.AVAILABLE.value and unit.expires_at < date.today():
+        raise HTTPException(400, "An expired unit cannot be made available")
+    if status not in manual_status_options(unit.status, unit.expires_at):
         raise HTTPException(400, "This unit status can only change through the reservation or transfer flow")
     live = (
         db.query(Reservation)
@@ -100,8 +88,11 @@ def update_unit_status(db: Session, user: User, unit_code: str, status: str) -> 
         )
         .first()
     )
-    if live:
+    if live and unit.status == UnitStatus.RETURNED.value and live.status == ReservationStatus.COMMITTED.value:
+        live.status = ReservationStatus.RETURNED.value
+    elif live:
         raise HTTPException(400, "A reserved unit cannot change status here")
+    previous = unit.status
     unit.status = status
     log_action(
         db,
@@ -109,7 +100,7 @@ def update_unit_status(db: Session, user: User, unit_code: str, status: str) -> 
         action="unit.status",
         entity_type="blood_unit",
         entity_id=unit_code,
-        meta={"status": status},
+        meta={"from": previous, "status": status},
     )
     db.commit()
     db.refresh(unit)
@@ -134,7 +125,11 @@ def mark_returned(db: Session, user: User, unit_code: str) -> BloodUnit:
     unit = _unit_for_hospital(db, user, unit_code)
     if unit.status != UnitStatus.RECEIVED.value:
         raise HTTPException(400, "Only a received unit can be marked returned")
-    reservation = db.query(Reservation).filter(Reservation.unit_id == unit.id).first()
+    reservation = (
+        db.query(Reservation)
+        .filter(Reservation.unit_id == unit.id, Reservation.status == ReservationStatus.COMMITTED.value)
+        .first()
+    )
     unit.status = UnitStatus.RETURNED.value
     if reservation:
         unit.hospital_id = reservation.hospital_id

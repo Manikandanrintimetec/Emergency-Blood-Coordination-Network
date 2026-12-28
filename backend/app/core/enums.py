@@ -60,8 +60,8 @@ class RequestStatus(str, enum.Enum):
     PARTIALLY_FULFILLED = "Partially fulfilled"
     DONOR_OUTREACH = "Donor outreach"
     AWAITING_DONOR_UNITS = "Awaiting donor units"
-    FULLY_ALLOCATED = "Fully allocated"
     AWAITING_CLINICAL_RELEASE = "Awaiting clinical release"
+    RELEASED_FOR_DISPATCH = "Released for dispatch"
     DISPATCHED = "Dispatched"
     RECEIVED = "Received"
     CLOSED = "Closed"
@@ -83,6 +83,16 @@ class ReservationStatus(str, enum.Enum):
     COMMITTED = "Committed"
     RELEASED = "Released"
     EXPIRED = "Expired"
+    RETURNED = "Returned"
+
+
+# Reservations that count towards a request's allocation. A returned unit stays counted for its
+# finished request but no longer holds the unit itself.
+ALLOCATED_RESERVATION_STATUSES = (
+    ReservationStatus.ACTIVE.value,
+    ReservationStatus.COMMITTED.value,
+    ReservationStatus.RETURNED.value,
+)
 
 
 class TransferStatus(str, enum.Enum):
@@ -105,6 +115,13 @@ class AppointmentStatus(str, enum.Enum):
     COMPLETED = "Completed"
     NO_SHOW = "No-show"
     CANCELLED = "Cancelled"
+
+
+class PledgeStatus(str, enum.Enum):
+    PLEDGED = "pledged"
+    CONTACTED = "contacted"
+    SCHEDULED = "scheduled"
+    DECLINED = "declined"
 
 
 class ScreeningDecision(str, enum.Enum):

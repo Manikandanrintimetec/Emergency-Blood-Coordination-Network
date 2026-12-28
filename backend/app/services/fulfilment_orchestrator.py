@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.core.enums import OfferStatus
 from app.models import Offer, Request
-from app.rules.donor_rules import donor_outreach_allowed
+from app.rules.donor_rules import donor_outreach_allowed, request_is_open
 from app.services.config_service import get_or_create_config, radius_ladder
 from app.services.donor_outreach_service import start_donor_outreach
+from app.services.escalation_service import advance_search, start_hospital_search
 
 logger = logging.getLogger("ebcn.fulfilment")
 
@@ -40,7 +41,9 @@ def maybe_handoff_to_donors(db: Session, req: Request) -> dict:
     cfg = get_or_create_config(db)
     ok, reason = donor_outreach_allowed(req, cfg)
     if not ok:
-        req.notes = (req.notes or "") + f" | Hospital protocol: {reason}"
+        note = f" | Hospital protocol: {reason}"
+        if request_is_open(req) and note not in (req.notes or ""):
+            req.notes = (req.notes or "") + note
         return {"handoff": False, "reason": reason}
     try:
         alerts = start_donor_outreach(db, req)
@@ -60,10 +63,16 @@ def on_search_wave_finished(db: Session, req: Request) -> None:
     )
     if open_left > 0 or req.remaining_shortage <= 0:
         return
-    from app.services.escalation_service import advance_search
-
     new_offers = advance_search(db, req)
     if new_offers:
         return
     # advance returned nothing → try donor handoff
     maybe_handoff_to_donors(db, req)
+
+
+def start_fulfilment(db: Session, req: Request) -> list[Offer]:
+    """Start the hospital search; if no hospital can supply at all, hand over to donors or record the protocol."""
+    offers = start_hospital_search(db, req)
+    if not offers:
+        maybe_handoff_to_donors(db, req)
+    return offers
