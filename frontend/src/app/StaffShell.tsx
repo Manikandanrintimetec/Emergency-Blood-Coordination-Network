@@ -6,6 +6,7 @@ export function StaffShell() {
   const user = getUser();
   const nav = useNavigate();
   const roles = user?.roles || [];
+  const isLab = roles.includes("lab_technician");
 
   function logout() {
     clearAuth();
@@ -32,13 +33,16 @@ export function StaffShell() {
               <NavLink to="/transfers">Transfers</NavLink>
             </>
           )}
+          {isLab && !roles.includes("blood_bank_officer") && !roles.includes("hospital_admin") && (
+            <NavLink to="/inventory">Inventory</NavLink>
+          )}
           {roles.includes("medical_officer") && (
             <>
               <NavLink to="/requests">Requests</NavLink>
               <NavLink to="/clinical-release">Clinical release</NavLink>
             </>
           )}
-          {(roles.includes("blood_bank_officer") || roles.includes("medical_officer")) && (
+          {(roles.includes("blood_bank_officer") || roles.includes("medical_officer") || isLab) && (
             <NavLink to="/donations">Donation lab</NavLink>
           )}
           {roles.includes("donor") && <NavLink to="/donor">My donations</NavLink>}

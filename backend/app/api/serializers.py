@@ -9,11 +9,26 @@ from app.core.enums import (
     ReservationStatus,
     UnitStatus,
 )
-from app.models import Appointment, BloodUnit, Donation, DonorAlert, Offer, Request, Reservation
 from app.schemas.requests import OfferOut, RequestOut, ReservationOut
+from app.models import Appointment, BloodUnit, Donation, DonorAlert, EmergencyRelease, Offer, Request, RequestDocument, Reservation
 from app.services.tracking_service import active_tracking_link
 
 LIVE_RESERVATION_STATUSES = set(ALLOCATED_RESERVATION_STATUSES)
+
+
+def _document_name(db: Session, request_id: int) -> str | None:
+    row = (
+        db.query(RequestDocument)
+        .filter(RequestDocument.request_id == request_id)
+        .order_by(RequestDocument.id.desc())
+        .first()
+    )
+    return row.original_name if row else None
+
+
+def _emergency_reason(db: Session, request_id: int) -> str | None:
+    row = db.query(EmergencyRelease).filter(EmergencyRelease.request_id == request_id).first()
+    return row.reason if row else None
 
 
 def _reservation_unit_status(reservation: Reservation) -> str | None:
@@ -101,6 +116,9 @@ def serialize_request(req: Request, db: Session | None = None) -> RequestOut:
         notes=req.notes,
         tracking_link_active=bool(db and active_tracking_link(db, req.id)),
         family_calls=req.family_calls or 0,
+        allow_compatible_substitution=bool(req.allow_compatible_substitution),
+        document_name=_document_name(db, req.id) if db is not None else None,
+        emergency_reason=_emergency_reason(db, req.id) if db is not None else None,
         offers=[offer_to_out(o) for o in req.offers],
         reservations=[
             ReservationOut(

@@ -46,6 +46,7 @@ def list_units(
             RoleName.BLOOD_BANK_OFFICER.value,
             RoleName.MEDICAL_OFFICER.value,
             RoleName.HOSPITAL_ADMIN.value,
+            RoleName.LAB_TECHNICIAN.value,
         )
     ),
 ):
@@ -62,6 +63,7 @@ def get_freshness(
             RoleName.BLOOD_BANK_OFFICER.value,
             RoleName.MEDICAL_OFFICER.value,
             RoleName.HOSPITAL_ADMIN.value,
+            RoleName.LAB_TECHNICIAN.value,
         )
     ),
 ):

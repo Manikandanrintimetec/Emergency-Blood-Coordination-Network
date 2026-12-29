@@ -7,6 +7,7 @@ class RoleName(str, enum.Enum):
     HOSPITAL_ADMIN = "hospital_admin"
     PLATFORM_ADMIN = "platform_admin"
     DONOR = "donor"
+    LAB_TECHNICIAN = "lab_technician"
 
 
 class HospitalStatus(str, enum.Enum):

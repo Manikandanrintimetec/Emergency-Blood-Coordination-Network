@@ -45,10 +45,11 @@ export function DashboardPage() {
   const user = getUser();
   const roles = user?.roles || [];
   const isPlatform = roles.includes("platform_admin");
+  const isLab = roles.includes("lab_technician");
   const isHospitalStaff = roles.some((r) =>
     ["blood_bank_officer", "medical_officer", "hospital_admin"].includes(r),
   );
-  const canSeeStock = roles.includes("blood_bank_officer") || roles.includes("hospital_admin");
+  const canSeeStock = roles.includes("blood_bank_officer") || roles.includes("hospital_admin") || isLab;
   const requests = useQuery({
     queryKey: ["requests"],
     queryFn: () => api<RequestRow[]>("/api/v1/requests"),
@@ -58,13 +59,13 @@ export function DashboardPage() {
   const units = useQuery({
     queryKey: ["units"],
     queryFn: () => api<Unit[]>("/api/v1/inventory/units"),
-    enabled: isHospitalStaff,
+    enabled: isHospitalStaff || isLab,
     refetchInterval: 8000,
   });
   const freshness = useQuery({
     queryKey: ["freshness"],
     queryFn: () => api<Freshness>("/api/v1/inventory/freshness"),
-    enabled: canSeeStock,
+    enabled: roles.includes("blood_bank_officer") || roles.includes("hospital_admin"),
   });
   const transfers = useQuery({
     queryKey: ["transfers"],
@@ -104,7 +105,7 @@ export function DashboardPage() {
 
   return (
     <div>
-      <h1 className="page-title">{roles.includes("donor") && !isHospitalStaff && !isPlatform ? "Donor home" : "Open work"}</h1>
+      <h1 className="page-title">{roles.includes("donor") && !isHospitalStaff && !isPlatform && !isLab ? "Donor home" : "Open work"}</h1>
       <p className="page-sub">{user?.full_name} · {user?.hospital_name || "Network"}</p>
       {roles.includes("donor") && (
         <div className="panel">
@@ -112,6 +113,20 @@ export function DashboardPage() {
           <Link className="btn primary" to="/donor">
             Open invitations
           </Link>
+        </div>
+      )}
+      {isLab && (
+        <div className="panel">
+          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Lab work</h2>
+          <p className="page-sub">Check in donors, collect units and record tests. A medical officer still screens and clears units.</p>
+          <div className="row">
+            <Link className="btn primary" to="/donations">
+              Open donation lab
+            </Link>
+            <Link className="btn" to="/inventory">
+              View inventory
+            </Link>
+          </div>
         </div>
       )}
       {roles.includes("medical_officer") && (

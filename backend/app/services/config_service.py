@@ -1,6 +1,7 @@
 from sqlalchemy.orm import Session
 
-from app.models import NetworkConfig
+from app.models import Hospital, NetworkConfig
+from app.rules.matching import stock_fresh_enough
 
 
 def get_or_create_config(db: Session) -> NetworkConfig:
@@ -10,6 +11,14 @@ def get_or_create_config(db: Session) -> NetworkConfig:
         db.add(cfg)
         db.flush()
     return cfg
+
+
+def hospital_stock_is_fresh(db: Session, hospital_id: int) -> bool:
+    """True when this hospital's stock was confirmed inside the configured exclude window."""
+    hospital = db.get(Hospital, hospital_id)
+    if hospital is None:
+        return False
+    return stock_fresh_enough(hospital, get_or_create_config(db))
 
 
 def radius_ladder(cfg: NetworkConfig) -> list[int]:

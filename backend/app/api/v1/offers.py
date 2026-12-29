@@ -27,6 +27,7 @@ def inbox(
         item["component"] = o.request.component if o.request else None
         item["priority"] = o.request.priority if o.request else None
         item["from_hospital"] = o.request.hospital.name if o.request and o.request.hospital else None
+        item["allow_compatible_substitution"] = bool(o.request.allow_compatible_substitution) if o.request else False
         result.append(item)
     return result
 

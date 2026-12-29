@@ -30,7 +30,8 @@ from app.models import (
     User,
 )
 from app.services.audit_service import log_action
-from app.services.config_service import get_or_create_config
+from app.services.config_service import get_or_create_config, hospital_stock_is_fresh
+from app.rules.compatibility import unit_matches
 from app.rules.donor_rules import request_is_open
 from app.rules.holds import donor_hold_deadline, hold_deadline
 from app.rules.matching import unit_is_offerable
@@ -303,11 +304,15 @@ def reserve_available_unit(db: Session, user: User, request_id: int, unit_code: 
         raise HTTPException(403, "Unit belongs to another hospital")
     if not unit_is_offerable(unit):
         raise HTTPException(400, "Only an available cleared unit can be reserved")
+    if not hospital_stock_is_fresh(db, unit.hospital_id):
+        raise HTTPException(400, "Hospital stock is not fresh enough to reserve")
     if req.remaining_shortage <= 0:
         raise HTTPException(400, "Shortage already fulfilled")
     if not request_is_open(req):
         raise HTTPException(400, f"Request is {req.status}")
-    if req.blood_group != unit.blood_group or req.component != unit.component:
+    if not unit_matches(
+        req.blood_group, req.component, unit.blood_group, unit.component, bool(req.allow_compatible_substitution)
+    ):
         raise HTTPException(400, "Unit does not match the request")
     cfg = get_or_create_config(db)
     unit.status = UnitStatus.RESERVED.value
@@ -344,8 +349,9 @@ def _can_take_unit(req: Request, unit: BloodUnit) -> bool:
     return (
         request_is_open(req)
         and req.remaining_shortage > 0
-        and req.blood_group == unit.blood_group
-        and req.component == unit.component
+        and unit_matches(
+            req.blood_group, req.component, unit.blood_group, unit.component, bool(req.allow_compatible_substitution)
+        )
     )
 
 
@@ -401,7 +407,7 @@ def clear_unit_and_reserve(db: Session, user: User, unit_code: str, request_id: 
     unit.status = UnitStatus.AVAILABLE.value
     reserved = False
     if req:
-        if _can_take_unit(req, unit):
+        if _can_take_unit(req, unit) and hospital_stock_is_fresh(db, unit.hospital_id):
             cfg = get_or_create_config(db)
             unit.status = UnitStatus.RESERVED.value
             reservation = Reservation(

@@ -174,13 +174,15 @@ def matching_available_units(
     component: str,
     limit: int | None = None,
     lock: bool = False,
+    allowed_groups: list[str] | None = None,
 ) -> list[BloodUnit]:
     """Offerable units of one group and component, soonest expiry first. `lock` takes row locks for a reservation."""
+    groups = allowed_groups or [blood_group]
     q = (
         db.query(BloodUnit)
         .filter(
             BloodUnit.hospital_id == hospital_id,
-            BloodUnit.blood_group == blood_group,
+            BloodUnit.blood_group.in_(groups),
             BloodUnit.component == component,
             BloodUnit.status == UnitStatus.AVAILABLE.value,
         )

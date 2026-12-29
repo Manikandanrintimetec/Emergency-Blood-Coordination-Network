@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../../shared/api/client";
+import { api, apiBlob, openBlob } from "../../shared/api/client";
 import { formatDateTime } from "../../shared/date";
 
 type Pending = {
@@ -13,6 +13,7 @@ type Pending = {
   needed_by: string;
   notes?: string;
   patient_ref?: string;
+  document_name?: string | null;
 };
 
 const DEFAULT_REJECT_REASON = "Could not confirm with the ward";
@@ -45,6 +46,16 @@ export function VerifyQueuePage() {
     onError: (e: Error) => setError(e.message),
   });
 
+  async function openNote(id: number) {
+    setError("");
+    try {
+      const file = await apiBlob(`/api/v1/requests/${id}/document`);
+      openBlob(file.blob, file.filename);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not open the doctor note");
+    }
+  }
+
   return (
     <div>
       <h1 className="page-title">Verify family requests</h1>
@@ -65,6 +76,13 @@ export function VerifyQueuePage() {
           <p className="page-sub">
             {r.patient_ref} · {r.notes}
           </p>
+          {r.document_name && (
+            <p>
+              <button className="btn" type="button" onClick={() => openNote(r.id)}>
+                Open doctor note · {r.document_name}
+              </button>
+            </p>
+          )}
           <label>
             Reject reason
             <input

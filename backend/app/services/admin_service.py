@@ -15,6 +15,7 @@ HOSPITAL_STAFF_ROLES = {
     RoleName.BLOOD_BANK_OFFICER.value,
     RoleName.MEDICAL_OFFICER.value,
     RoleName.HOSPITAL_ADMIN.value,
+    RoleName.LAB_TECHNICIAN.value,
 }
 _OFFLINE_STATUSES = {HospitalStatus.SUSPENDED.value, HospitalStatus.DEACTIVATED.value}
 

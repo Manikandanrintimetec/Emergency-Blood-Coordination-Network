@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.serializers import serialize_request
@@ -6,10 +7,13 @@ from app.core.deps import require_roles
 from app.core.enums import RoleName
 from app.db.session import get_db
 from app.models import User
-from app.schemas.requests import RequestCreate, RequestOut, ReservationCreate
+from app.schemas.requests import EmergencyProtocolCreate, RequestCreate, RequestOut, ReservationCreate
 from app.services import release_transfer_service, request_service
 from app.services.audit_service import log_action
 from app.services.metrics_service import record_family_call
+from app.services.document_service import open_document
+from app.services.emergency_service import record_emergency_protocol
+from app.services.substitution_service import enable_substitution
 from app.services.tracking_service import active_tracking_link, issue_tracking_link, revoke_active_links
 
 router = APIRouter(prefix="/requests", tags=["requests"])
@@ -173,3 +177,42 @@ def revoke_family_tracking_link(
     log_action(db, actor_id=user.id, action="tracking.revoke_regenerate", entity_type="request", entity_id=req.public_code)
     db.commit()
     return {"tracking_token": raw, "public_code": req.public_code, "revoked": True}
+
+
+@router.post("/{request_id}/substitution", response_model=RequestOut)
+def approve_substitution(
+    request_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.MEDICAL_OFFICER.value)),
+):
+    return serialize_request(enable_substitution(db, user, request_id), db)
+
+
+@router.post("/{request_id}/emergency-protocol", response_model=RequestOut)
+def record_protocol(
+    request_id: int,
+    body: EmergencyProtocolCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(
+        require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.MEDICAL_OFFICER.value, RoleName.HOSPITAL_ADMIN.value)
+    ),
+):
+    record_emergency_protocol(db, user, request_id, body.reason)
+    return serialize_request(request_service.get_request(db, request_id), db)
+
+
+@router.get("/{request_id}/document")
+def download_document(
+    request_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(
+        require_roles(
+            RoleName.BLOOD_BANK_OFFICER.value,
+            RoleName.MEDICAL_OFFICER.value,
+            RoleName.HOSPITAL_ADMIN.value,
+            RoleName.PLATFORM_ADMIN.value,
+        )
+    ),
+):
+    document, path = open_document(db, user, request_id)
+    return FileResponse(path, media_type=document.content_type, filename=document.original_name)

@@ -19,6 +19,9 @@ from app.models.entities import (
     UnitTestResult,
     User,
     UserRole,
+    RequestDocument,
+    EmergencyRelease,
+    OtpChallenge,
 )
 
 __all__ = [
@@ -42,4 +45,7 @@ __all__ = [
     "AuditLog",
     "ShareLink",
     "Pledge",
+    "RequestDocument",
+    "EmergencyRelease",
+    "OtpChallenge",
 ]

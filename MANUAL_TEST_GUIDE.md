@@ -90,6 +90,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 | 1.2 | Tab D: sign in as Dr. Rao | Menu: Dashboard, Requests, Clinical release, Donation lab, Assistant, Audit | [ ] |
 | 1.3 | Tab E: sign in as admin | Menu: Dashboard, Admin, Assistant, Audit | [ ] |
 | 1.4 | Tab F: sign in as the donor | Menu: Dashboard, My donations | [ ] |
+| 1.4a | Sign in as `lab@citycare.test` | Menu: Dashboard, Inventory, Donation lab. Screening and clinical release are not available | [ ] |
 | 1.5 | Wrong password on any account | Error message, stays on login | [ ] |
 | 1.6 | Tab F (donor): type `/admin` in the address bar | Redirected to the donor dashboard, no admin page | [ ] |
 | 1.7 | Tab A (officer): type `/admin` in the address bar | Redirected to the dashboard | [ ] |
@@ -129,7 +130,7 @@ Critical offers expire after **5 minutes**, urgent after 15, normal after 45. Re
 | 2b.1 | A | After a reset, create critical AB+ x6 | Shortage 5 | [ ] |
 | 2b.2 | B | Accept but tick only 2 of 3 units, lock | Offer closes | [ ] |
 | 2b.3 | A | Reload | Shortage drops to **3** (6 − 1 own − 2 Harbor). Metro offer is still Open | [ ] |
-| 2b.4 | C | Reject the offer | A new Rejected status shows in A. Search continues to the next radius | [ ] |
+| 2b.4 | C | Type a reject reason of at least 3 characters, then click **Reject** | A new Rejected status shows in A with that reason. Search continues to the next radius | [ ] |
 
 ### 2c. Medical officer must approve release
 
@@ -247,12 +248,13 @@ The link expires 72 hours after it is issued.
 | 6.2a | A, E | On a request click **Log family call**, then reload Admin | Success measures show the call, double reservations of 0, and offers answered before timeout | [ ] |
 | 6.3 | E | Fill **Onboard hospital** (name, licence, address, latitude, longitude). **Submit for review** | Message says the hospital was submitted for licence review. The hospital is listed as **pending** with an **Activate** button, the summary shows "1 pending licence", and its staff panel opens | [ ] |
 | 6.3a | E | In the staff panel, enter a name, email and temporary password with **Hospital admin** ticked. **Create staff login** | The new admin appears in the staff table as **Active** | [ ] |
-| 6.3b | E | Click **Activate** on the pending hospital | Status becomes **active** with a **Suspend** button | [ ] |
+| 6.3b | E | Click **Activate** on the pending hospital | Status becomes **active** with **Suspend** and **Deactivate** buttons | [ ] |
 | 6.3c | New tab | Sign in as that hospital admin and open **Admin**. Add a staff member, use **Edit roles**, then **Deactivate** | The profile is prefilled, roles update, and the deactivated person cannot sign in. **Reactivate** restores access | [ ] |
 | 6.3d | New tab | As the hospital admin click **Reset password** for a staff member and save a new one. Sign in as that person and use **Change password** | The old password stops working after each change, and other open sessions are signed out | [ ] |
 | 6.4 | E | Change any value in **Network config**. **Save config** | Message "Network config saved." New requests use the new values | [ ] |
 | 6.4a | E, F | Change a value under **Donor eligibility** and save. Reload My donations in F | The eligibility check uses the new limit. Restore the default afterwards | [ ] |
 | 6.5 | A | Create a request so that Eastside gets an open offer. In tab E click **Suspend** on Eastside Medical | Eastside offer becomes **Cancelled**. The search resumes and widens | [ ] |
+| 6.5a | E | Click **Activate** on Eastside, then **Deactivate** | Status becomes **deactivated**. The hospital leaves search. **Activate** restores it | [ ] |
 | 6.6 | E | Open **Audit** | Rows for request create, offer accept, release approve, transfer dispatch/receive, tracking issue, donation steps, admin changes and expiries. The **By** column names the person, or **System** for automatic expiries | [ ] |
 
 ---
@@ -277,7 +279,7 @@ The link expires 72 hours after it is issued.
 | 8.1 | B | Open Offers while a request exists for a group Harbor does not stock | No offer is shown for that group | [ ] |
 | 8.2 | B | Let a critical offer sit for 5 minutes (a background job checks every 30 seconds, so allow up to 5 min 30 s) | Offer expires. The search moves on to the next wave | [ ] |
 | 8.3 | A | Reload the request after expiry | Both unanswered offers show **Expired**. The radius widens (10 → 25 km) and a new offer appears for the next hospital (for example Eastside Medical) with a fresh 5-minute expiry | [ ] |
-| 8.4 | B | Reject an offer | Status Rejected. Other hospitals are unaffected | [ ] |
+| 8.4 | B | Type a reject reason and click **Reject** | Status Rejected. The typed reason is stored. Other hospitals are unaffected | [ ] |
 | 8.5 | B, C | Make a request for 2 units and open Offers in both tabs. Accept in B for 2 units | The other offer is cancelled once the shortage is 0. If you accept it in C afterwards it is refused and no unit is double reserved | [ ] |
 
 ---
@@ -295,9 +297,10 @@ The link expires 72 hours after it is issued.
 
 | # | Tab | Do | Expected | Pass |
 |---|-----|----|----------|------|
-| 9a.1 | D | After a unit is received, open the request page. In "Reserved units" pick **Return available**, **Quarantine** or **Discard** and click **Crossmatch failed** | The unit takes the chosen status (an expired unit is quarantined instead of returned). The reservation is released and the transfer is Failed | [ ] |
+| 9a.1 | A or D | After a unit is received, open the request page. In "Reserved units" pick **Return available**, **Quarantine** or **Discard** and click **Crossmatch failed** | The unit takes the chosen status (an expired unit is quarantined instead of returned). The reservation is released and the transfer is Failed | [ ] |
 | 9a.2 | D | Reload the request | Shortage rises by one and the status goes back to **Searching**. The search looks for hospitals that have not been asked yet. When every nearby hospital has already been asked, the header may jump to "Radius 100 km · Wave 0" with no new offer; that only means the ladder is exhausted | [ ] |
-| 9a.3 | A | Open the request page | There is no crossmatch control for the officer; only the medical officer sees it | [ ] |
+| 9a.3 | A | Open the request page after a unit is received | The blood bank officer sees the same **Crossmatch failed** control as the medical officer | [ ] |
+| 9a.4 | A | On Inventory, confirm stock is older than the exclude window (or wait past it), then create a request for a group City Care holds | Own units are not reserved. Nearby hospitals with fresh stock still receive offers | [ ] |
 
 ---
 
@@ -328,6 +331,22 @@ The link expires 72 hours after it is issued.
 
 ---
 
+## 11b. Doctor note, OTP, lab technician, substitution, and emergency record
+
+| # | Tab | Do | Expected | Pass |
+|---|-----|----|----------|------|
+| 11b.1 | G | Family request with an email. Attach a PDF doctor note. Submit | Confirmation shows the tracking link. The note can still be attached if it was skipped | [ ] |
+| 11b.2 | A | Verify family | The pending request lists the doctor note. **Open doctor note** opens the file | [ ] |
+| 11b.3 | G | Open `/track`. Enter the request code and email. Request a code. Enter the demo code | Status and unit counts appear | [ ] |
+| 11b.4 | F | Sign in with a one-time code for the donor email | Donor dashboard opens | [ ] |
+| 11b.5 | Lab | Sign in as `lab@citycare.test`. Open Donation lab | Check-in, collect and test recording are available. Screening and Clear unit are hidden | [ ] |
+| 11b.6 | Lab | Type `/requests` | Redirected to the dashboard | [ ] |
+| 11b.7 | A | Create a critical A+ red-cell request large enough that exact search finishes with a shortage. Click **Allow compatible groups** | The flag turns on and nearby hospitals with compatible stock can be alerted | [ ] |
+| 11b.8 | B | Accept the compatible offer using an O- or other allowed group | Units lock. Shortage drops | [ ] |
+| 11b.9 | A | On a still-short critical request after search, record the hospital emergency protocol | The request page shows the protocol note. Status is not Released for dispatch | [ ] |
+
+---
+
 ## 12. Checks that apply everywhere
 
 | # | Check | Expected | Pass |
@@ -343,7 +362,7 @@ The link expires 72 hours after it is issued.
 - There is no manual "reserve a unit" endpoint, so reservations only come from offers and donor clearance.
 - No job expires old requests automatically.
 - The audit log is not limited to one hospital for the platform-wide view.
-- Compatible blood group substitution is not built.
+- Production SMS is not built. Demo OTP codes are returned when `OTP_DEMO_ECHO=true`.
 - True simultaneous accepts by two hospitals were only tested in code, not by hand.
 
 ## 14. If a step fails

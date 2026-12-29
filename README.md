@@ -57,6 +57,7 @@ Every demo account has its own random password. They are printed once by the see
 |-------|------|
 | priya@citycare.test | City Care blood bank officer (create requests) |
 | rao@citycare.test | City Care medical officer (clinical release) |
+| lab@citycare.test | City Care lab technician (collection and tests) |
 | admin@citycare.test | City Care hospital admin |
 | officer@harbor.test | Harbor officer (accept/reject offers) |
 | doc@harbor.test | Harbor medical officer (clinical release) |
@@ -79,14 +80,28 @@ Every demo account has its own random password. They are printed once by the see
 ## Demo flow
 
 1. Login as **Priya** → Requests → enter a critical AB+ RED_CELLS need (e.g. 6 units), review it and confirm.
-2. Own City Care unit reserves; nearby hospitals get offers.
-3. Login as **Harbor** / **Metro** → Offers → Accept (select units) or Reject.
+2. Own City Care unit reserves when stock was confirmed inside the exclude window; nearby hospitals get offers.
+3. Login as **Harbor** / **Metro** → Offers → Accept (select units) or Reject with a typed reason of at least 3 characters.
 4. Back as Priya → Request detail shows Hospital responses + shortage.
 5. When shortage is 0, the request is **Awaiting clinical release**. Login as the **requesting hospital medical officer** → Clinical release → Approve release. City Care uses Dr. Rao. The request then becomes **Released for dispatch**. Existing databases need `python -m alembic upgrade head` for these statuses.
 
 ### Family tracking
 
 A staff member issues a tracking link from the request page. The family opens `/track/<token>` without logging in and sees read-only status. Staff can replace or revoke the link, and the platform admin can replace it by request code on the Admin page.
+
+A family can also open `/track` and use a one-time code sent to the email on the request. Donors can sign in with a one-time code on the login page. With `OTP_DEMO_ECHO=true`, the API returns the demo code. Production SMS is still not built.
+
+### Doctor note, substitution, lab technician, and emergency record
+
+A family request can attach a PDF, JPEG or PNG doctor note while it is still pending verification. Staff of that hospital can open the file from the verify queue or the request page.
+
+After an exact-group hospital search is finished, a blood bank officer or medical officer can allow compatible red-cell groups on a critical or urgent request. Exact stock is still preferred.
+
+A lab technician can list inventory, check donors in, collect units and record tests. Screening, test clearance and clinical release stay with the medical officer. Login: `lab@citycare.test`.
+
+When a critical request is still short after the hospital search, staff can record that the hospital started its own emergency protocol. The record does not authorise release in this app.
+
+Existing databases need `python -m alembic upgrade head` for the new tables.
 
 ### Donor-second (planned / normal, needed_by ≥ 72h)
 
@@ -100,11 +115,11 @@ A donor deferred at screening is not invited again while the deferral lasts. A p
 
 Invitations per missing unit, the weekly invitation limit, and the donor age, weight and donation-gap limits are also Network config settings. Existing databases need `python -m alembic upgrade head` for these columns.
 
-Donation lab also lists other quarantined stock units for testing and clearance. A medical officer can reserve an available cleared unit from the request page.
+Donation lab also lists other quarantined stock units for testing and clearance. A medical officer can reserve an available cleared unit from the request page. Own stock, offer accept and manual reserve all use the same stock-freshness window as nearby search. After a unit is received, the requesting hospital's blood bank officer or medical officer can record a failed crossmatch.
 
 ### Admin and audit
 
-The platform admin onboards hospitals, creates each hospital's first admin from **Manage staff**, and edits every network setting on the Admin page. Request notes stay hidden from the platform admin. Hospital admins list their staff, edit roles, and deactivate or reactivate accounts. Admin changes and automatic expiries are written to the audit log, and hospital staff see the system events for their own hospital. Existing databases need `python -m alembic upgrade head` for the audit log's hospital column.
+The platform admin onboards hospitals, creates each hospital's first admin from **Manage staff**, and edits every network setting on the Admin page. An active hospital can be suspended or deactivated; both release pre-dispatch holds. Activate restores a pending, suspended, or deactivated hospital. Request notes stay hidden from the platform admin. Hospital admins list their staff, edit roles, and deactivate or reactivate accounts. Admin changes and automatic expiries are written to the audit log, and hospital staff see the system events for their own hospital. Existing databases need `python -m alembic upgrade head` for the audit log's hospital column.
 
 ### Reservations and donor check-in
 

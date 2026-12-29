@@ -104,6 +104,8 @@ export function InventoryPage() {
   const isOfficer = roles.includes("blood_bank_officer");
   const canUse = isOfficer || roles.includes("medical_officer");
   const canEditStock = isOfficer || roles.includes("hospital_admin");
+  const canConfirm = canEditStock;
+  const isLabOnly = roles.includes("lab_technician") && !canEditStock && !roles.includes("medical_officer");
   const [statusNote, setStatusNote] = useState("");
   const [statusError, setStatusError] = useState("");
   const units = useQuery({
@@ -196,14 +198,18 @@ export function InventoryPage() {
     <div>
       <h1 className="page-title">Inventory</h1>
       <p className="page-sub">Unit-level stock for your hospital</p>
+      {isLabOnly && <p className="page-sub">Lab technicians can view stock. Officers add units and change status.</p>}
 
+      {canConfirm && (
       <div className="row" style={{ marginBottom: "1rem" }}>
         <button className="btn primary" type="button" onClick={() => freshness.mutate()}>
           Confirm stock freshness
         </button>
         {freshness.isSuccess && <span className="pill ok">Freshness confirmed</span>}
       </div>
+      )}
 
+      {canEditStock && (
       <div className="panel">
         <form className="form" onSubmit={onSubmit}>
           <label>
@@ -251,6 +257,7 @@ export function InventoryPage() {
           </button>
         </form>
       </div>
+      )}
 
       <div className="panel">
         <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Find stock</h2>

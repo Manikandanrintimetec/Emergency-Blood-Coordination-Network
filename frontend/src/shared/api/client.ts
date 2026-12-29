@@ -45,6 +45,22 @@ function readableDetail(detail: unknown): string {
     .join(" ");
 }
 
+async function throwIfFailed(res: Response, path: string, token: string | null) {
+  if (res.ok) return;
+  let message = res.statusText;
+  try {
+    const body = await res.json();
+    message = typeof body.detail === "string" ? body.detail : readableDetail(body.detail) || JSON.stringify(body);
+  } catch {
+    /* ignore */
+  }
+  if (res.status === 401 && token && token === getToken() && path !== "/api/v1/auth/login" && !path.startsWith("/api/v1/auth/otp")) {
+    clearAuth();
+    window.location.assign("/login");
+  }
+  throw new ApiError(res.status, message);
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
   const res = await fetch(`${BASE}${path}`, {
@@ -55,20 +71,45 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers || {}),
     },
   });
-  if (!res.ok) {
-    let message = res.statusText;
-    try {
-      const body = await res.json();
-      message = typeof body.detail === "string" ? body.detail : readableDetail(body.detail) || JSON.stringify(body);
-    } catch {
-      /* ignore */
-    }
-    if (res.status === 401 && token && token === getToken() && path !== "/api/v1/auth/login") {
-      clearAuth();
-      window.location.assign("/login");
-    }
-    throw new ApiError(res.status, message);
-  }
+  await throwIfFailed(res, path, token);
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+/** Multipart upload. Do not set Content-Type; the browser adds the boundary. */
+export async function apiForm<T>(path: string, body: FormData, init?: RequestInit): Promise<T> {
+  const token = getToken();
+  const res = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    ...init,
+    body,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers || {}),
+    },
+  });
+  await throwIfFailed(res, path, token);
+  return res.json() as Promise<T>;
+}
+
+export async function apiBlob(path: string): Promise<{ blob: Blob; filename: string }> {
+  const token = getToken();
+  const res = await fetch(`${BASE}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  await throwIfFailed(res, path, token);
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  return { blob: await res.blob(), filename: match?.[1] || "document" };
+}
+
+export function openBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }

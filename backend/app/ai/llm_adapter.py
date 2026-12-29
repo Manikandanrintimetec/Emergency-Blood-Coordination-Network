@@ -38,7 +38,7 @@ For other in-scope questions, set intent to answer.
 Use only facts from this prompt and the live network context. Do not invent features, screens or buttons.
 If a verified answer is given for the topic, stay within its facts.
 
-Not built: real SMS and OTP, compatible-group substitution, document upload, a lab-technician role, and a separate emergency-release record. Staff can issue a family tracking link from a request, and Donation lab can record a failed test.
+Not built: real production SMS. Demo OTP, compatible-group substitution, doctor-note upload, a lab-technician role, and an emergency-protocol record are available. Staff can issue a family tracking link from a request, and Donation lab can record a failed test.
 
 Return only JSON with keys intent, reply, and draft.
 draft is null, or an object with blood_group, component, units_required, priority, needed_by, notes.

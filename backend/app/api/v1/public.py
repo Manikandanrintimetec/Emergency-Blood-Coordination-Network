@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,8 @@ from app.db.session import get_db
 from app.models import Hospital, Request, User
 from app.schemas.common import InputModel, ensure_future
 from app.services.audit_service import log_action
+from app.services.document_service import document_for_request, save_family_document
+from app.services.otp_service import request_family_otp, verify_family_otp
 from app.services.fulfilment_orchestrator import start_fulfilment
 from app.services.request_service import get_request, reserve_own_stock
 from app.services.status_service import set_request_status
@@ -175,6 +177,10 @@ def track(token: str, db: Session = Depends(get_db)):
             changed = changed.replace(tzinfo=timezone.utc)
         if changed + timedelta(hours=24) < datetime.now(timezone.utc):
             raise HTTPException(410, "Tracking link expired")
+    return _track_payload(req)
+
+
+def _track_payload(req: Request) -> TrackOut:
     allocated = sum(
         1
         for reservation in req.reservations
@@ -217,9 +223,41 @@ def pending_public(
             "needed_by": r.needed_by,
             "notes": r.notes,
             "patient_ref": r.patient_ref,
+            "document_name": (document_for_request(db, r.id).original_name if document_for_request(db, r.id) else None),
         }
         for r in rows
     ]
+
+
+@router.post("/public-requests/{request_id}/document")
+def upload_document(
+    request_id: int,
+    tracking_token: str = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    document = save_family_document(db, request_id, tracking_token, file)
+    return {"document_name": document.original_name, "size_bytes": document.size_bytes}
+
+
+class FamilyOtpRequest(BaseModel):
+    public_code: str = Field(min_length=3, max_length=32)
+    email: str = Field(min_length=3, max_length=255)
+
+
+class FamilyOtpVerify(FamilyOtpRequest):
+    code: str = Field(min_length=6, max_length=6)
+
+
+@router.post("/track/otp/request")
+def family_otp_request(body: FamilyOtpRequest, db: Session = Depends(get_db)):
+    return request_family_otp(db, body.public_code, body.email)
+
+
+@router.post("/track/otp/verify", response_model=TrackOut)
+def family_otp_verify(body: FamilyOtpVerify, db: Session = Depends(get_db)):
+    req = verify_family_otp(db, body.public_code, body.email, body.code)
+    return _track_payload(get_request(db, req.id))
 
 
 @router.post("/track/{token}/revoke")
