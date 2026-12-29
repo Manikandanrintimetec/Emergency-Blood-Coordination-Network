@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, getUser } from "../../shared/api/client";
+import { api, apiBlob, getUser, openBlob } from "../../shared/api/client";
 import { AWAITING_CLINICAL_RELEASE, releaseMessage, type ClinicalReleaseResult } from "../../shared/clinicalRelease";
 import { formatDateTime, utcOffsetMinutes } from "../../shared/date";
 import { PledgesPanel } from "./PledgesPanel";
@@ -49,6 +49,9 @@ type RequestDetail = {
   notes?: string | null;
   tracking_link_active?: boolean;
   family_calls: number;
+  allow_compatible_substitution?: boolean;
+  document_name?: string | null;
+  emergency_reason?: string | null;
   offers: Offer[];
   reservations: Reservation[];
 };
@@ -70,6 +73,26 @@ export function RequestDetailPage() {
   const [disposition, setDisposition] = useState("available");
   const isMO = user?.roles.includes("medical_officer");
   const isOfficer = user?.roles.includes("blood_bank_officer") || user?.roles.includes("hospital_admin");
+  const canSubstitute = isMO || user?.roles.includes("blood_bank_officer");
+  const canRecordProtocol = isMO || isOfficer;
+  const [protocolReason, setProtocolReason] = useState("Hospital emergency stock protocol started");
+  const substitution = useMutation({
+    mutationFn: () => api<RequestDetail>(`/api/v1/requests/${id}/substitution`, { method: "POST" }),
+    onSuccess: (updated) => qc.setQueryData(["request", id], updated),
+  });
+  const emergency = useMutation({
+    mutationFn: () =>
+      api<RequestDetail>(`/api/v1/requests/${id}/emergency-protocol`, {
+        method: "POST",
+        body: JSON.stringify({ reason: protocolReason.trim() }),
+      }),
+    onSuccess: (updated) => qc.setQueryData(["request", id], updated),
+  });
+  async function openNote() {
+    if (!id) return;
+    const file = await apiBlob(`/api/v1/requests/${id}/document`);
+    openBlob(file.blob, file.filename);
+  }
   const summary = useMutation({
     mutationFn: () =>
       api<{ summary: string }>(`/api/v1/ai/requests/${id}/summary?utc_offset_minutes=${utcOffsetMinutes()}`),
@@ -144,7 +167,7 @@ export function RequestDetailPage() {
   const filled = r.units_required - r.remaining_shortage;
   const pct = Math.max(4, (filled / r.units_required) * 100);
   const canCancel = ["Searching", "Partially fulfilled", "Donor outreach", "Awaiting donor units", AWAITING_CLINICAL_RELEASE].includes(r.status);
-  const actionError = (release.error || cancel.error || outreach.error || crossmatch.error || summary.error || share.error || familyCall.error) as Error | null;
+  const actionError = (release.error || cancel.error || outreach.error || crossmatch.error || summary.error || share.error || familyCall.error || substitution.error || emergency.error) as Error | null;
   const shareLink = share.data ? `${window.location.origin}/share/${share.data.share_token}` : "";
 
   return (
@@ -187,6 +210,15 @@ export function RequestDetailPage() {
             <strong>{r.donors_invited}</strong>Open donor invitations
           </div>
         </div>
+        {r.allow_compatible_substitution && <p className="page-sub">Compatible-group search is on.</p>}
+        {r.emergency_reason && <p className="error">Hospital protocol recorded. This does not authorise release in the app. {r.emergency_reason}</p>}
+        {r.document_name && (
+          <p>
+            <button className="btn" type="button" onClick={() => openNote().catch((e: Error) => setTrackError(e.message))}>
+              Open doctor note · {r.document_name}
+            </button>
+          </p>
+        )}
         {(r.notes || "")
           .split(" | ")
           .map((note) => note.trim())
@@ -290,7 +322,7 @@ export function RequestDetailPage() {
                       </button>
                     )
                   )}
-                  {isMO && res.unit_status === "Received" && (
+                  {(isMO || user?.roles.includes("blood_bank_officer")) && res.unit_status === "Received" && (
                     <span className="row">
                       <select value={disposition} onChange={(e) => setDisposition(e.target.value)}>
                         <option value="available">Return available</option>
@@ -311,7 +343,12 @@ export function RequestDetailPage() {
       </div>
 
       {isMO && canCancel && r.remaining_shortage > 0 && (
-        <ReserveUnitPanel requestId={r.id} bloodGroup={r.blood_group} component={r.component} />
+        <ReserveUnitPanel
+          requestId={r.id}
+          bloodGroup={r.blood_group}
+          component={r.component}
+          allowCompatibleSubstitution={!!r.allow_compatible_substitution}
+        />
       )}
 
       {release.data && <p className="success" role="status">{releaseMessage(release.data)}</p>}
@@ -320,6 +357,27 @@ export function RequestDetailPage() {
           <button className="btn primary" type="button" onClick={() => release.mutate()} disabled={release.isPending}>
             Approve clinical release
           </button>
+        )}
+        {canSubstitute && canCancel && r.remaining_shortage > 0 && !r.allow_compatible_substitution && ["critical", "urgent"].includes(r.priority) && (
+          <button className="btn" type="button" onClick={() => substitution.mutate()} disabled={substitution.isPending}>
+            Allow compatible groups
+          </button>
+        )}
+        {canRecordProtocol && r.priority === "critical" && r.remaining_shortage > 0 && !r.emergency_reason && (
+          <>
+            <label>
+              Protocol note
+              <input value={protocolReason} onChange={(e) => setProtocolReason(e.target.value)} minLength={3} />
+            </label>
+            <button
+              className="btn"
+              type="button"
+              disabled={emergency.isPending || protocolReason.trim().length < 3}
+              onClick={() => emergency.mutate()}
+            >
+              Record hospital emergency protocol
+            </button>
+          </>
         )}
         {isOfficer && (
           <>

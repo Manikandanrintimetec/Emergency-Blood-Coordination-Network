@@ -1,10 +1,10 @@
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../../shared/api/client";
+import { api, apiForm } from "../../shared/api/client";
 
 type Hospital = { id: number; name: string; address: string };
-type Created = { public_code: string; tracking_token: string; status: string };
+type Created = { request_id: number; public_code: string; tracking_token: string; status: string };
 
 export function PublicRequestPage() {
   const hospitals = useQuery({
@@ -23,7 +23,9 @@ export function PublicRequestPage() {
     contact_email: "",
     contact_phone: "",
   });
+  const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<Created | null>(null);
+  const [uploaded, setUploaded] = useState("");
   const [error, setError] = useState("");
 
   async function onSubmit(e: FormEvent) {
@@ -39,9 +41,30 @@ export function PublicRequestPage() {
           needed_by: new Date(form.needed_by).toISOString(),
         }),
       });
+      if (file) {
+        const body = new FormData();
+        body.append("tracking_token", data.tracking_token);
+        body.append("file", file);
+        const saved = await apiForm<{ document_name: string }>(`/api/v1/public-requests/${data.request_id}/document`, body);
+        setUploaded(saved.document_name);
+      }
       setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit");
+    }
+  }
+
+  async function uploadLater() {
+    if (!result || !file) return;
+    setError("");
+    try {
+      const body = new FormData();
+      body.append("tracking_token", result.tracking_token);
+      body.append("file", file);
+      const saved = await apiForm<{ document_name: string }>(`/api/v1/public-requests/${result.request_id}/document`, body);
+      setUploaded(saved.document_name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not attach the doctor note");
     }
   }
 
@@ -59,9 +82,28 @@ export function PublicRequestPage() {
           <p style={{ wordBreak: "break-all" }}>
             {window.location.origin}/track/{result.tracking_token}
           </p>
-          <Link className="btn primary" to={`/track/${result.tracking_token}`}>
-            Open tracking link
-          </Link>
+          {uploaded && <p className="success">Doctor note attached: {uploaded}</p>}
+          {!uploaded && (
+            <label>
+              Doctor note file (PDF, JPEG or PNG, up to 5 MB)
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                onChange={(e) => setFile(e.target.files?.[0] || null)}
+              />
+            </label>
+          )}
+          {error && <div className="error">{error}</div>}
+          <div className="row">
+            {!uploaded && (
+              <button className="btn" type="button" disabled={!file} onClick={uploadLater}>
+                Attach doctor note
+              </button>
+            )}
+            <Link className="btn primary" to={`/track/${result.tracking_token}`}>
+              Open tracking link
+            </Link>
+          </div>
         </div>
       ) : (
         <form className="form" onSubmit={onSubmit}>
@@ -145,6 +187,14 @@ export function PublicRequestPage() {
             Doctor note
             <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </label>
+          <label>
+            Doctor note file (PDF, JPEG or PNG, up to 5 MB)
+            <input
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              onChange={(e) => setFile(e.target.files?.[0] || null)}
+            />
+          </label>
           {error && <div className="error">{error}</div>}
           <button className="btn primary" type="submit">
             Submit for verification
@@ -152,7 +202,7 @@ export function PublicRequestPage() {
         </form>
       )}
       <p className="page-sub">
-        <Link to="/login">Staff sign in</Link>
+        <Link to="/login">Staff sign in</Link> · <Link to="/track">Track with a code</Link>
       </p>
     </div>
   );

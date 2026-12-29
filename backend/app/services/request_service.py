@@ -16,10 +16,11 @@ from app.core.enums import (
 )
 from app.models import Hospital, Offer, Request, Reservation, User
 from app.notifications.factory import build_notifier
+from app.rules.compatibility import allowed_groups
 from app.rules.donor_rules import request_is_open
 from app.rules.holds import hold_deadline
 from app.services.audit_service import log_action
-from app.services.config_service import get_or_create_config
+from app.services.config_service import get_or_create_config, hospital_stock_is_fresh
 from app.services.donor_outreach_service import close_open_invites
 from app.services.escalation_service import cancel_open_offers
 from app.services.fulfilment_orchestrator import start_fulfilment
@@ -40,14 +41,17 @@ def reserve_own_stock(db: Session, req: Request) -> int:
     Returns how many units were reserved.
     """
     cfg = get_or_create_config(db)
-    own = matching_available_units(
-        db,
-        hospital_id=req.hospital_id,
-        blood_group=req.blood_group,
-        component=req.component,
-        limit=req.units_required,
-        lock=True,
-    )
+    own = []
+    if hospital_stock_is_fresh(db, req.hospital_id):
+        own = matching_available_units(
+            db,
+            hospital_id=req.hospital_id,
+            blood_group=req.blood_group,
+            component=req.component,
+            limit=req.units_required,
+            lock=True,
+            allowed_groups=allowed_groups(req.blood_group, req.component, bool(req.allow_compatible_substitution)),
+        )
     hold_until = hold_deadline(req.priority, cfg, req.needed_by)
     for unit in own:
         unit.status = UnitStatus.RESERVED.value
@@ -286,9 +290,16 @@ def _reserve_new_own_stock(db: Session, req: Request) -> None:
     hospital = db.get(Hospital, req.hospital_id)
     if not hospital or hospital.status != HospitalStatus.ACTIVE.value:
         return
+    if not hospital_stock_is_fresh(db, req.hospital_id):
+        return
     held_before = {unit_id for (unit_id,) in db.query(Reservation.unit_id).filter(Reservation.request_id == req.id)}
     candidates = matching_available_units(
-        db, hospital_id=req.hospital_id, blood_group=req.blood_group, component=req.component, lock=True
+        db,
+        hospital_id=req.hospital_id,
+        blood_group=req.blood_group,
+        component=req.component,
+        lock=True,
+        allowed_groups=allowed_groups(req.blood_group, req.component, bool(req.allow_compatible_substitution)),
     )
     fresh = [unit for unit in candidates if unit.id not in held_before][: req.remaining_shortage]
     if not fresh:

@@ -24,6 +24,7 @@ import { AssistantPage } from "./features/assistant/AssistantPage";
 
 const qc = new QueryClient();
 const HOSPITAL_STAFF = ["blood_bank_officer", "hospital_admin"];
+const STOCK_VIEW = [...HOSPITAL_STAFF, "lab_technician"];
 
 export default function App() {
   return (
@@ -31,6 +32,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/track" element={<TrackPage />} />
           <Route path="/track/:token" element={<TrackPage />} />
           <Route path="/public/request" element={<PublicRequestPage />} />
           <Route path="/share/:token" element={<PledgePage />} />
@@ -39,8 +41,10 @@ export default function App() {
             <Route element={<StaffShell />}>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/account" element={<AccountPage />} />
-              <Route element={<RequireAuth roles={HOSPITAL_STAFF} />}>
+              <Route element={<RequireAuth roles={STOCK_VIEW} />}>
                 <Route path="/inventory" element={<InventoryPage />} />
+              </Route>
+              <Route element={<RequireAuth roles={HOSPITAL_STAFF} />}>
                 <Route path="/verify" element={<VerifyQueuePage />} />
                 <Route path="/offers" element={<OffersPage />} />
                 <Route path="/transfers" element={<TransfersPage />} />
@@ -55,7 +59,7 @@ export default function App() {
               <Route element={<RequireAuth roles={["donor"]} />}>
                 <Route path="/donor" element={<DonorPage />} />
               </Route>
-              <Route element={<RequireAuth roles={["blood_bank_officer", "medical_officer"]} />}>
+              <Route element={<RequireAuth roles={["blood_bank_officer", "medical_officer", "lab_technician"]} />}>
                 <Route path="/donations" element={<DonationLabPage />} />
               </Route>
               <Route element={<RequireAuth roles={["hospital_admin", "platform_admin"]} />}>

@@ -5,8 +5,9 @@ from app.core.deps import get_current_user
 from app.core.security import verify_password
 from app.db.session import get_db
 from app.models import User
-from app.schemas.auth import LoginRequest, LoginResponse, PasswordChange, UserOut
+from app.schemas.auth import LoginRequest, LoginResponse, OtpRequest, OtpVerify, PasswordChange, UserOut
 from app.services.account_service import change_password, issue_session_token
+from app.services.otp_service import request_login_otp, verify_login_otp
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -35,6 +36,16 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
     if not user.is_active:
         raise HTTPException(403, "This account is deactivated. Contact your administrator.")
     return _session(user)
+
+
+@router.post("/otp/request")
+def otp_request(body: OtpRequest, db: Session = Depends(get_db)):
+    return request_login_otp(db, body.email)
+
+
+@router.post("/otp/verify", response_model=LoginResponse)
+def otp_verify(body: OtpVerify, db: Session = Depends(get_db)):
+    return _session(verify_login_otp(db, body.email, body.code))
 
 
 @router.post("/change-password", response_model=LoginResponse)

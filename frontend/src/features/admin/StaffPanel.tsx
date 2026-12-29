@@ -17,6 +17,7 @@ const ROLES: { value: string; label: string }[] = [
   { value: "blood_bank_officer", label: "Blood bank officer" },
   { value: "medical_officer", label: "Medical officer" },
   { value: "hospital_admin", label: "Hospital admin" },
+  { value: "lab_technician", label: "Lab technician" },
 ];
 
 function roleLabel(role: string) {

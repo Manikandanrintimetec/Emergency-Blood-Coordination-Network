@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.enums import HospitalStatus, OfferStatus, Priority, RequestStatus, UnitStatus
 from app.models import BloodUnit, Hospital, Offer, Request
 from app.notifications.factory import build_notifier
+from app.rules.compatibility import allowed_groups
 from app.rules.geo import haversine_km
 from app.rules.matching import freshness_penalty, stock_fresh_enough, unit_is_offerable
 from app.services.audit_service import log_action
@@ -75,10 +76,10 @@ def advance_search(db: Session, req: Request) -> list[Offer]:
     if not requesting:
         return []
 
-    already = {
-        o.hospital_id
-        for o in db.query(Offer).filter(Offer.request_id == req.id).all()
-    }
+    offer_query = db.query(Offer).filter(Offer.request_id == req.id)
+    if req.allow_compatible_substitution:
+        offer_query = offer_query.filter(Offer.status.in_([OfferStatus.OPEN.value, OfferStatus.ACCEPTED.value]))
+    already = {o.hospital_id for o in offer_query.all()}
     already.add(req.hospital_id)
 
     candidates: list[tuple[float, int, int, Hospital]] = []
@@ -95,7 +96,7 @@ def advance_search(db: Session, req: Request) -> list[Offer]:
             db.query(BloodUnit)
             .filter(
                 BloodUnit.hospital_id == h.id,
-                BloodUnit.blood_group == req.blood_group,
+                BloodUnit.blood_group.in_(allowed_groups(req.blood_group, req.component, bool(req.allow_compatible_substitution))),
                 BloodUnit.component == req.component,
                 BloodUnit.status == UnitStatus.AVAILABLE.value,
             )

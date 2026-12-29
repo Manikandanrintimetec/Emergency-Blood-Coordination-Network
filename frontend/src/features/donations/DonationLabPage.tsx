@@ -67,6 +67,8 @@ export function DonationLabPage() {
   const user = getUser();
   const isMO = user?.roles.includes("medical_officer");
   const isOfficer = user?.roles.includes("blood_bank_officer");
+  const isLab = user?.roles.includes("lab_technician");
+  const canCollect = isOfficer || isLab;
   const [appointmentId, setAppointmentId] = useState("");
   const [hb, setHb] = useState("13.4");
   const [decision, setDecision] = useState("eligible");
@@ -229,7 +231,7 @@ export function DonationLabPage() {
             <input value={appointmentId} onChange={(e) => choose(e.target.value)} required />
           </label>
         </div>
-        {isOfficer && (
+        {canCollect && (
           <form className="form" onSubmit={onCheckIn} style={{ marginBottom: isMO ? "1.25rem" : 0 }}>
             <h2 style={{ margin: 0, fontSize: "1rem" }}>Check-in measurements</h2>
             <div className="measure-grid">
@@ -329,19 +331,19 @@ export function DonationLabPage() {
           className="form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (isOfficer) run(() => collect.mutateAsync());
+            if (canCollect) run(() => collect.mutateAsync());
           }}
         >
           <label>
             Unit code
-            <input value={unitCode} onChange={(e) => setUnitCode(e.target.value)} required={!!isOfficer} />
+            <input value={unitCode} onChange={(e) => setUnitCode(e.target.value)} required={!!canCollect} />
           </label>
-          {isOfficer && (
+          {canCollect && (
             <button className="btn" type="submit">
               Collect (quarantine)
             </button>
           )}
-          {(isOfficer || isMO) && (
+          {(canCollect || isMO) && (
             <>
               <label>
                 Grouping

@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.enums import OfferStatus, ReservationStatus, TransferStatus, UnitStatus
 from app.models import BloodUnit, Offer, Request, Reservation, Transfer, User
+from app.rules.compatibility import unit_matches
 from app.rules.donor_rules import as_utc
 from app.rules.holds import hold_deadline
 from app.rules.matching import unit_is_offerable
 from app.services.audit_service import log_action
-from app.services.config_service import get_or_create_config
+from app.services.config_service import get_or_create_config, hospital_stock_is_fresh
 from app.services.escalation_service import cancel_open_offers
 from app.services.fulfilment_orchestrator import on_search_wave_finished
 from app.notifications.factory import build_notifier
@@ -78,6 +79,8 @@ def accept_offer(db: Session, user: User, offer_id: int, unit_codes: list[str]) 
         offer.status = OfferStatus.CANCELLED.value
         db.commit()
         raise HTTPException(400, "Shortage already fulfilled")
+    if not hospital_stock_is_fresh(db, user.hospital_id):
+        raise HTTPException(400, "Hospital stock is not fresh enough to reserve")
 
     units = (
         db.execute(
@@ -95,7 +98,13 @@ def accept_offer(db: Session, user: User, offer_id: int, unit_codes: list[str]) 
     for unit in units:
         if not unit_is_offerable(unit):
             raise HTTPException(400, f"Unit {unit.unit_code} is not available")
-        if unit.blood_group != req.blood_group or unit.component != req.component:
+        if not unit_matches(
+            req.blood_group,
+            req.component,
+            unit.blood_group,
+            unit.component,
+            bool(req.allow_compatible_substitution),
+        ):
             raise HTTPException(400, f"Unit {unit.unit_code} does not match request")
         accepted.append(unit)
 

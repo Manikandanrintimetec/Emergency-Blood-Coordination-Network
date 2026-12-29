@@ -8,6 +8,9 @@ BEGIN;
 -- ---------------------------------------------------------------------------
 -- DROP (safe re-run)
 -- ---------------------------------------------------------------------------
+DROP TABLE IF EXISTS otp_challenges CASCADE;
+DROP TABLE IF EXISTS emergency_releases CASCADE;
+DROP TABLE IF EXISTS request_documents CASCADE;
 DROP TABLE IF EXISTS pledges CASCADE;
 DROP TABLE IF EXISTS share_links CASCADE;
 DROP TABLE IF EXISTS audit_logs CASCADE;
@@ -130,6 +133,7 @@ CREATE TABLE requests (
     status_changed_at     TIMESTAMPTZ,
     fully_allocated_at    TIMESTAMPTZ,
     family_calls          INTEGER NOT NULL DEFAULT 0,
+    allow_compatible_substitution BOOLEAN NOT NULL DEFAULT FALSE,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX ix_requests_public_code ON requests (public_code);
@@ -276,6 +280,38 @@ CREATE TABLE share_links (
     expires_at  TIMESTAMPTZ,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE request_documents (
+    id             SERIAL PRIMARY KEY,
+    request_id     INTEGER NOT NULL REFERENCES requests(id),
+    original_name  VARCHAR(255) NOT NULL,
+    stored_name    VARCHAR(255) NOT NULL UNIQUE,
+    content_type   VARCHAR(128) NOT NULL,
+    size_bytes     INTEGER NOT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX ix_request_documents_request_id ON request_documents (request_id);
+
+CREATE TABLE emergency_releases (
+    id              SERIAL PRIMARY KEY,
+    request_id      INTEGER NOT NULL UNIQUE REFERENCES requests(id),
+    recorded_by_id  INTEGER NOT NULL REFERENCES users(id),
+    reason          VARCHAR(500) NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE otp_challenges (
+    id           SERIAL PRIMARY KEY,
+    email        VARCHAR(255) NOT NULL,
+    purpose      VARCHAR(32) NOT NULL,
+    public_code  VARCHAR(32),
+    code_hash    VARCHAR(128) NOT NULL,
+    expires_at   TIMESTAMPTZ NOT NULL,
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    consumed_at  TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX ix_otp_challenges_email ON otp_challenges (email);
 
 CREATE TABLE pledges (
     id              SERIAL PRIMARY KEY,

@@ -252,16 +252,35 @@ export function AdminPage() {
                     <td>{h.status}</td>
                     <td>
                       <div className="row">
-                        <button
-                          className="btn"
-                          type="button"
-                          disabled={setStatus.isPending}
-                          onClick={() =>
-                            setStatus.mutate({ id: h.id, status: h.status === "active" ? "suspended" : "active" })
-                          }
-                        >
-                          {h.status === "active" ? "Suspend" : "Activate"}
-                        </button>
+                        {h.status === "active" ? (
+                          <button
+                            className="btn"
+                            type="button"
+                            disabled={setStatus.isPending}
+                            onClick={() => setStatus.mutate({ id: h.id, status: "suspended" })}
+                          >
+                            Suspend
+                          </button>
+                        ) : (
+                          <button
+                            className="btn"
+                            type="button"
+                            disabled={setStatus.isPending}
+                            onClick={() => setStatus.mutate({ id: h.id, status: "active" })}
+                          >
+                            Activate
+                          </button>
+                        )}
+                        {(h.status === "active" || h.status === "suspended") && (
+                          <button
+                            className="btn"
+                            type="button"
+                            disabled={setStatus.isPending}
+                            onClick={() => setStatus.mutate({ id: h.id, status: "deactivated" })}
+                          >
+                            Deactivate
+                          </button>
+                        )}
                         <button
                           className="btn"
                           type="button"

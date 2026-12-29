@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../shared/api/client";
+import { unitCompatible } from "../../shared/compatibility";
 import { todayIso } from "../../shared/date";
 
 type StockUnit = {
@@ -12,9 +13,9 @@ type StockUnit = {
   status: string;
 };
 
-type Props = { requestId: number; bloodGroup: string; component: string };
+type Props = { requestId: number; bloodGroup: string; component: string; allowCompatibleSubstitution?: boolean };
 
-export function ReserveUnitPanel({ requestId, bloodGroup, component }: Props) {
+export function ReserveUnitPanel({ requestId, bloodGroup, component, allowCompatibleSubstitution }: Props) {
   const qc = useQueryClient();
   const [unitCode, setUnitCode] = useState("");
   const units = useQuery({
@@ -36,7 +37,10 @@ export function ReserveUnitPanel({ requestId, bloodGroup, component }: Props) {
   });
   const today = todayIso();
   const matching = (units.data || []).filter(
-    (u) => u.status === "Available" && u.blood_group === bloodGroup && u.component === component && u.expires_at >= today,
+    (u) =>
+      u.status === "Available" &&
+      u.expires_at >= today &&
+      unitCompatible(bloodGroup, component, u.blood_group, u.component, !!allowCompatibleSubstitution),
   );
 
   function onSubmit(e: FormEvent) {

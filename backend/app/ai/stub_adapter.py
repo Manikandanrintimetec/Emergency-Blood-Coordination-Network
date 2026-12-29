@@ -168,8 +168,8 @@ class StubAIAdapter:
 
     def _missing_reply(self) -> str:
         return (
-            "These parts are not built: real SMS and OTP, compatible-group substitution, document upload, "
-            "a lab-technician role, and a separate emergency-release record. "
+            "These parts are not built: real production SMS. Demo OTP, compatible-group substitution, "
+            "doctor-note upload, a lab-technician role, and an emergency-protocol record are available. "
             "Staff can issue a family tracking link on a request, and Donation lab can record a failed test. "
             "Free-form questions use Gemini, Groq or OpenAI only after an API key is set in backend/.env. "
             "Until then I answer the network questions I know, and I turn away topics outside this system."

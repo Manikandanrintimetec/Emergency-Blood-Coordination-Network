@@ -65,8 +65,15 @@ class RequestOut(ORMModel):
     notes: str | None = None
     tracking_link_active: bool = False
     family_calls: int = 0
+    allow_compatible_substitution: bool = False
+    document_name: str | None = None
+    emergency_reason: str | None = None
     offers: list[OfferOut] = []
     reservations: list[ReservationOut] = []
+
+
+class EmergencyProtocolCreate(InputModel):
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class ReservationCreate(InputModel):
@@ -78,4 +85,4 @@ class OfferAccept(BaseModel):
 
 
 class OfferReject(BaseModel):
-    reason: str = "No matching stock"
+    reason: str = Field(default="No matching stock", min_length=3, max_length=500)

@@ -92,6 +92,7 @@ ACTORS = {
     "hospital_admin": "admin@citycare.test",
     "officer_harbor": "officer@harbor.test",
     "donor": "donor.ab@ebcn.test",
+    "lab_technician": "lab@citycare.test",
 }
 
 

@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_use_tls: bool = True
+    otp_demo_echo: bool = True
+    upload_dir: str = "uploads"
 
     @property
     def cors_origin_list(self) -> list[str]:

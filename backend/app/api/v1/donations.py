@@ -50,7 +50,9 @@ class ClearanceBody(BaseModel):
 @router.get("/donations/appointments")
 def list_appointments(
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.MEDICAL_OFFICER.value)),
+    user: User = Depends(
+        require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.MEDICAL_OFFICER.value, RoleName.LAB_TECHNICIAN.value)
+    ),
 ):
     return donation_testing_service.list_appointments(db, user)
 
@@ -60,7 +62,7 @@ def check_in(
     appointment_id: int,
     body: CheckInBody | None = Body(default=None),
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value)),
+    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.LAB_TECHNICIAN.value)),
 ):
     measurements = body.model_dump() if body else None
     appointment = donation_testing_service.check_in(db, user, appointment_id, measurements)
@@ -75,7 +77,7 @@ def check_in(
 def no_show(
     appointment_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value)),
+    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.LAB_TECHNICIAN.value)),
 ):
     appointment = donation_testing_service.mark_no_show(db, user, appointment_id)
     return {"id": appointment.id, "status": appointment.status}
@@ -105,7 +107,7 @@ def collect(
     appointment_id: int,
     body: CollectBody,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value)),
+    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.LAB_TECHNICIAN.value)),
 ):
     unit = donation_testing_service.collect_donation(db, user, appointment_id, body.unit_code)
     return {"unit_code": unit.unit_code, "status": unit.status}
@@ -116,7 +118,9 @@ def test_results(
     unit_code: str,
     body: TestResultsBody,
     db: Session = Depends(get_db),
-    user: User = Depends(require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.MEDICAL_OFFICER.value)),
+    user: User = Depends(
+        require_roles(RoleName.BLOOD_BANK_OFFICER.value, RoleName.MEDICAL_OFFICER.value, RoleName.LAB_TECHNICIAN.value)
+    ),
 ):
     r = donation_testing_service.record_test_results(
         db,

@@ -33,6 +33,7 @@ DEMO_USERS = [
     ("admin@ebcn.test", "Platform Admin", None, RoleName.PLATFORM_ADMIN.value, None),
     ("priya@citycare.test", "Priya (Blood Bank Officer)", 0, RoleName.BLOOD_BANK_OFFICER.value, None),
     ("rao@citycare.test", "Dr. Rao (Medical Officer)", 0, RoleName.MEDICAL_OFFICER.value, None),
+    ("lab@citycare.test", "City Care Lab Technician", 0, RoleName.LAB_TECHNICIAN.value, None),
     ("admin@citycare.test", "City Care Admin", 0, RoleName.HOSPITAL_ADMIN.value, None),
     ("officer@harbor.test", "Harbor Officer", 1, RoleName.BLOOD_BANK_OFFICER.value, None),
     ("doc@harbor.test", "Harbor Medical Officer", 1, RoleName.MEDICAL_OFFICER.value, None),
