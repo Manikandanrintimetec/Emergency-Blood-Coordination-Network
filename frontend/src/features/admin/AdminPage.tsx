@@ -10,6 +10,7 @@ type Hospital = {
   name: string;
   status: string;
   licence_number: string;
+  licence_verified?: boolean;
   address: string;
   latitude: number;
   longitude: number;
@@ -91,6 +92,21 @@ export function AdminPage() {
       setError("");
       qc.invalidateQueries({ queryKey: ["hospitals"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
+      qc.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: fail,
+  });
+
+  const verifyLicence = useMutation({
+    mutationFn: ({ id, verified }: { id: number; verified: boolean }) =>
+      api<Hospital>(`/api/v1/admin/hospitals/${id}/verify-licence`, {
+        method: "POST",
+        body: JSON.stringify({ verified }),
+      }),
+    onSuccess: (saved) => {
+      setMessage(`${saved.name} licence ${saved.licence_verified ? "verified" : "marked unverified"}.`);
+      setError("");
+      qc.invalidateQueries({ queryKey: ["hospitals"] });
       qc.invalidateQueries({ queryKey: ["audit"] });
     },
     onError: fail,
@@ -248,10 +264,23 @@ export function AdminPage() {
                 {(hospitals.data || []).map((h) => (
                   <tr key={h.id}>
                     <td>{h.name}</td>
-                    <td>{h.licence_number}</td>
+                    <td>
+                      {h.licence_number}{" "}
+                      <span className={`pill ${h.licence_verified ? "ok" : "warn"}`}>
+                        {h.licence_verified ? "Verified" : "Unverified"}
+                      </span>
+                    </td>
                     <td>{h.status}</td>
                     <td>
                       <div className="row">
+                        <button
+                          className="btn"
+                          type="button"
+                          disabled={verifyLicence.isPending}
+                          onClick={() => verifyLicence.mutate({ id: h.id, verified: !h.licence_verified })}
+                        >
+                          {h.licence_verified ? "Unverify licence" : "Verify licence"}
+                        </button>
                         {h.status === "active" ? (
                           <button
                             className="btn"

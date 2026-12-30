@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
+from app.core.security import create_access_token, decode_token, password_stamp
 from app.models import OtpChallenge, Request, User
 from app.notifications.factory import build_notifier
 from app.rules.donor_rules import as_utc
@@ -145,3 +146,44 @@ def verify_family_otp(db: Session, public_code: str, email: str, code: str) -> R
 
 def session_for(user: User) -> str:
     return issue_session_token(user)
+
+
+def issue_mfa_challenge(db: Session, user: User) -> tuple[str, str | None]:
+    code = _issue(db, user.email, "mfa")
+    build_notifier(db).notify(
+        user_id=user.id,
+        email=user.email,
+        title="Your EBCN verification code",
+        body=f"Your two-factor authentication code is {code}. It expires in {OTP_MINUTES} minutes.",
+    )
+    log_action(db, actor_id=user.id, action="auth.mfa.challenge", entity_type="user", entity_id=user.id)
+    db.commit()
+    mfa_token = create_access_token(
+        str(user.id),
+        {"purpose": "mfa", "pwd": password_stamp(user.hashed_password)},
+    )
+    demo_code = code if get_settings().otp_demo_echo else None
+    return mfa_token, demo_code
+
+
+def verify_mfa_challenge(db: Session, mfa_token: str, code: str) -> User:
+    try:
+        payload = decode_token(mfa_token)
+        if payload.get("purpose") != "mfa":
+            raise HTTPException(401, "Invalid MFA challenge")
+        user_id = int(payload["sub"])
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(401, "Invalid or expired MFA challenge")
+    user = (
+        db.query(User)
+        .options(joinedload(User.roles), joinedload(User.hospital))
+        .filter(User.id == user_id, User.is_active.is_(True))
+        .first()
+    )
+    if not user or payload.get("pwd") != password_stamp(user.hashed_password):
+        raise HTTPException(401, "Invalid or expired MFA challenge")
+    _consume(db, user.email, "mfa", code)
+    log_action(db, actor_id=user.id, action="auth.mfa.login", entity_type="user", entity_id=user.id)
+    db.commit()
+    db.refresh(user)
+    return user

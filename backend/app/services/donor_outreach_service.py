@@ -380,6 +380,8 @@ def set_donor_consent(db: Session, user: User, consent: bool) -> Donor:
     if donor.consent == consent:
         return donor
     donor.consent = consent
+    donor.consent_version = "dpdp-2023-v1"
+    donor.consent_recorded_at = datetime.now(timezone.utc)
     closed = 0 if consent else _close_donor_commitments(db, user, donor)
     log_action(
         db,
@@ -387,7 +389,7 @@ def set_donor_consent(db: Session, user: User, consent: bool) -> Donor:
         action="donor.consent.grant" if consent else "donor.consent.withdraw",
         entity_type="donor",
         entity_id=user.id,
-        meta=None if consent else {"closed": closed},
+        meta={"consent_version": donor.consent_version} if consent else {"closed": closed},
     )
     db.commit()
     db.refresh(donor)

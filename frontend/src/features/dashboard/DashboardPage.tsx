@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, getUser } from "../../shared/api/client";
 
@@ -85,9 +86,10 @@ export function DashboardPage() {
     refetchInterval: 5000,
   });
 
+  const [nowMs] = useState(() => Date.now());
   const openReqs = (requests.data || []).filter((r) => !["Closed", "Cancelled", "Rejected", "Expired"].includes(r.status));
   const openOffers = (offers.data || []).filter((o) => o.status === "Open");
-  const soon = Date.now() + 7 * 86400000;
+  const soon = nowMs + 7 * 86400000;
   const expiring = (units.data || []).filter(
     (u) => u.status === "Available" && new Date(u.expires_at).getTime() <= soon,
   );
@@ -97,7 +99,7 @@ export function DashboardPage() {
   const dispatched = (transfers.data || []).filter((t) => t.status === "Dispatched");
   const received = stock.filter((u) => u.status === "Received");
   const confirmedAt = freshness.data?.stock_confirmed_at ? new Date(freshness.data.stock_confirmed_at).getTime() : 0;
-  const freshnessAgeHours = confirmedAt ? (Date.now() - confirmedAt) / 36e5 : null;
+  const freshnessAgeHours = confirmedAt ? (nowMs - confirmedAt) / 36e5 : null;
   const warningHours = freshness.data?.warning_hours ?? 12;
   const excludeHours = freshness.data?.exclude_hours ?? 72;
   const freshnessStale = freshnessAgeHours === null || freshnessAgeHours > warningHours;

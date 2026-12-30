@@ -7,6 +7,9 @@ export type LoginResponse = {
   full_name: string;
   hospital_id: number | null;
   hospital_name: string | null;
+  mfa_required?: boolean;
+  mfa_token?: string | null;
+  demo_mfa_code?: string | null;
 };
 
 export function getToken(): string | null {

@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_use_tls: bool = True
+    sms_webhook_url: str = ""
+    sms_api_key: str = ""
+    sms_sender_id: str = "EBCN"
+    sms_dlt_template_id: str = ""
+    pii_retention_days: int = 30
+    licence_registry_url: str = ""
+    licence_registry_api_key: str = ""
     otp_demo_echo: bool = True
     upload_dir: str = "uploads"
 

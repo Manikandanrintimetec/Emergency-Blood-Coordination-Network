@@ -12,6 +12,8 @@ export function LoginPage() {
   const [useOtp, setUseOtp] = useState(false);
   const [demoCode, setDemoCode] = useState("");
   const [otpSent, setOtpSent] = useState(false);
+  const [mfaToken, setMfaToken] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -24,6 +26,12 @@ export function LoginPage() {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
+      if (data.mfa_required && data.mfa_token) {
+        setMfaToken(data.mfa_token);
+        setDemoCode(data.demo_mfa_code || "");
+        setMfaCode("");
+        return;
+      }
       setAuth(data);
       nav("/");
     } catch (err) {
@@ -72,12 +80,63 @@ export function LoginPage() {
     }
   }
 
+  async function onMfa(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      const data = await api<LoginResponse>("/api/v1/auth/mfa/verify", {
+        method: "POST",
+        body: JSON.stringify({ mfa_token: mfaToken, code: mfaCode }),
+      });
+      setAuth(data);
+      nav("/");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verification failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <div className="login-page">
       <div className="login-card">
         <div className="brand">EBCN</div>
         <p className="page-sub">Emergency Blood Coordination Network</p>
-        {useOtp ? (
+        {mfaToken ? (
+          <form className="form" onSubmit={onMfa}>
+            <p className="page-sub">Enter the 6-digit verification code sent to {email}.</p>
+            <label>
+              Verification code
+              <input
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                inputMode="numeric"
+                maxLength={6}
+                required
+              />
+            </label>
+            {demoCode && <p className="page-sub">Demo code: {demoCode}</p>}
+            {error && <div className="error">{error}</div>}
+            <div className="row">
+              <button className="btn primary" disabled={loading} type="submit">
+                {loading ? "Verifying…" : "Verify and sign in"}
+              </button>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => {
+                  setMfaToken("");
+                  setMfaCode("");
+                  setDemoCode("");
+                  setError("");
+                }}
+              >
+                Back
+              </button>
+            </div>
+          </form>
+        ) : useOtp ? (
           <form className="form" onSubmit={onOtp}>
             <label>
               Email

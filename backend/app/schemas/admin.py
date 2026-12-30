@@ -24,8 +24,17 @@ class HospitalOut(ORMModel):
     latitude: float
     longitude: float
     status: str
+    licence_verified: bool = False
+    licence_verified_at: object | None = None
+    licence_notes: str | None = None
     is_blood_centre: bool
     stock_confirmed_at: object | None = None
+
+
+class LicenceVerifyRequest(InputModel):
+    verified: bool | None = None
+    notes: str | None = Field(default=None, max_length=512)
+    auto_check: bool = False
 
 
 class HospitalStatusUpdate(InputModel):

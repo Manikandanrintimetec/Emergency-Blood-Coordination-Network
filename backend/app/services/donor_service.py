@@ -1,17 +1,20 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.enums import RoleName, ScreeningDecision
+from app.core.enums import AppointmentStatus, DonorAlertStatus, RoleName, ScreeningDecision
 from app.core.security import hash_password
 from app.models import Appointment, Donation, Donor, DonorAlert, DonorScreening, NetworkConfig, User, UserRole
 from app.rules.donor_rules import deferral_reason
 from app.rules.pincode import donor_point, pincode_format_ok
 from app.services.audit_service import log_action
 from app.services.config_service import get_or_create_config
+
+
+DPDP_CONSENT_VERSION = "dpdp-2023-v1"
 
 
 def _checked_pincode(value: str) -> str:
@@ -82,9 +85,18 @@ def register_donor(
         last_donation_date=last_donation_date,
         available=True,
         consent=True,
+        consent_version=DPDP_CONSENT_VERSION,
+        consent_recorded_at=datetime.now(timezone.utc),
     )
     db.add(donor)
-    log_action(db, actor_id=user.id, action="donor.register", entity_type="donor", entity_id=user.id)
+    log_action(
+        db,
+        actor_id=user.id,
+        action="donor.register",
+        entity_type="donor",
+        entity_id=user.id,
+        meta={"consent_version": DPDP_CONSENT_VERSION},
+    )
     db.commit()
     db.refresh(donor)
     return donor
@@ -190,3 +202,82 @@ def eligibility_precheck(donor: Donor, deferral: str | None, cfg: NetworkConfig)
 
 def donation_history(db: Session, donor_id: int) -> list[Donation]:
     return db.query(Donation).filter(Donation.donor_id == donor_id).order_by(Donation.collected_at.desc()).all()
+
+
+def export_donor_data(db: Session, user: User) -> dict:
+    """DPDP data-principal export: returns personal & donation records without internal secrets."""
+    donor = get_donor_for_user(db, user.id)
+    deferral = active_deferrals(db, donor.id).get(donor.id)
+    eligibility = eligibility_precheck(donor, deferral, get_or_create_config(db))
+    alerts = db.query(DonorAlert).filter(DonorAlert.donor_id == donor.id).order_by(DonorAlert.created_at.desc()).all()
+    alert_ids = [a.id for a in alerts]
+    appointments = (
+        db.query(Appointment).filter(Appointment.donor_alert_id.in_(alert_ids)).all() if alert_ids else []
+    )
+    donations = donation_history(db, donor.id)
+    log_action(db, actor_id=user.id, action="donor.dpdp.export", entity_type="donor", entity_id=donor.id)
+    db.commit()
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "account": {
+            "email": user.email,
+            "full_name": user.full_name,
+            "mfa_enabled": bool(user.mfa_enabled),
+            "created_at": user.created_at.isoformat() if user.created_at else None,
+        },
+        "donor_profile": {
+            "blood_group": donor.blood_group,
+            "home_pincode": donor.home_pincode,
+            "age": donor.age,
+            "weight_kg": donor.weight_kg,
+            "last_donation_date": donor.last_donation_date.isoformat() if donor.last_donation_date else None,
+            "available": donor.available,
+            "consent": donor.consent,
+            "consent_version": donor.consent_version,
+            "consent_recorded_at": donor.consent_recorded_at.isoformat() if donor.consent_recorded_at else None,
+        },
+        "eligibility": eligibility,
+        "invitations": [
+            {"id": a.id, "request_id": a.request_id, "status": a.status, "created_at": a.created_at.isoformat()}
+            for a in alerts
+        ],
+        "appointments": [
+            {
+                "id": ap.id,
+                "blood_centre_id": ap.blood_centre_id,
+                "slot_at": ap.slot_at.isoformat(),
+                "status": ap.status,
+            }
+            for ap in appointments
+        ],
+        "donations": [
+            {"id": d.id, "hospital_id": d.hospital_id, "collected_at": d.collected_at.isoformat()}
+            for d in donations
+        ],
+    }
+
+
+def erase_donor_data(db: Session, user: User) -> dict:
+    """DPDP right to erasure: anonymizes personal identifiers while preserving clinical unit traceability."""
+    donor = get_donor_for_user(db, user.id)
+    donor.consent = False
+    donor.available = False
+    donor.home_pincode = "000000"
+    donor.age = None
+    donor.weight_kg = None
+    user.full_name = f"Erased Donor #{donor.id}"
+    user.email = f"erased-donor-{donor.id}@anonymized.invalid"
+    user.is_active = False
+    user.mfa_enabled = False
+
+    alerts = db.query(DonorAlert).filter(DonorAlert.donor_id == donor.id).all()
+    for alert in alerts:
+        if alert.status == DonorAlertStatus.INVITED.value:
+            alert.status = DonorAlertStatus.EXPIRED.value
+        appt = db.query(Appointment).filter(Appointment.donor_alert_id == alert.id).first()
+        if appt and appt.status == AppointmentStatus.BOOKED.value:
+            appt.status = AppointmentStatus.CANCELLED.value
+
+    log_action(db, actor_id=user.id, action="donor.dpdp.erase", entity_type="donor", entity_id=donor.id)
+    db.commit()
+    return {"erased": True, "donor_id": donor.id}

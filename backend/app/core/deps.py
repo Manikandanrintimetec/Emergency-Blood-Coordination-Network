@@ -19,6 +19,8 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
     try:
         payload = decode_token(creds.credentials)
+        if payload.get("purpose") == "mfa":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="MFA verification required")
         user_id = int(payload["sub"])
     except (ValueError, KeyError, TypeError):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")

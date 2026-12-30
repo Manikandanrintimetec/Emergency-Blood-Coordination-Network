@@ -80,6 +80,8 @@ def get_me(db: Session = Depends(get_db), user: User = Depends(require_roles(Rol
         "last_donation_date": donor.last_donation_date,
         "available": donor.available,
         "consent": donor.consent,
+        "consent_version": donor.consent_version,
+        "consent_recorded_at": donor.consent_recorded_at,
     }
 
 
@@ -108,6 +110,8 @@ def update_me(
         "last_donation_date": donor.last_donation_date,
         "available": donor.available,
         "consent": donor.consent,
+        "consent_version": donor.consent_version,
+        "consent_recorded_at": donor.consent_recorded_at,
     }
 
 
@@ -119,6 +123,16 @@ def update_consent(
 ):
     donor = donor_outreach_service.set_donor_consent(db, user, body.consent)
     return {"consent": donor.consent}
+
+
+@router.get("/donors/me/export")
+def export_my_data(db: Session = Depends(get_db), user: User = Depends(require_roles(RoleName.DONOR.value))):
+    return donor_service.export_donor_data(db, user)
+
+
+@router.post("/donors/me/erasure")
+def erase_my_data(db: Session = Depends(get_db), user: User = Depends(require_roles(RoleName.DONOR.value))):
+    return donor_service.erase_donor_data(db, user)
 
 
 @router.get("/donors/me/eligibility")

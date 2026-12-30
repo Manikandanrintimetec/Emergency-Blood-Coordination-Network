@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../../shared/api/client";
+import { api, clearAuth } from "../../shared/api/client";
 import { todayIso } from "../../shared/date";
 
 type Eligibility = { eligible_for_invite: boolean; reasons: string[] };
@@ -138,17 +139,19 @@ type Profile = {
 
 export function DonorPage() {
   const qc = useQueryClient();
+  const nav = useNavigate();
   const [error, setError] = useState("");
   const [profileError, setProfileError] = useState("");
   const [saved, setSaved] = useState("");
   const [notice, setNotice] = useState("");
-  const [profileForm, setProfileForm] = useState({
-    blood_group: "AB+",
-    home_pincode: "",
-    age: 30,
-    weight_kg: 60,
-    last_donation_date: "",
-  });
+  const [confirmErase, setConfirmErase] = useState(false);
+  const [profileDraft, setProfileDraft] = useState<{
+    blood_group: string;
+    home_pincode: string;
+    age: number;
+    weight_kg: number;
+    last_donation_date: string;
+  } | null>(null);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
 
   const eligibility = useQuery({
@@ -169,16 +172,14 @@ export function DonorPage() {
     queryFn: () => api<Profile>("/api/v1/donors/me"),
   });
 
-  useEffect(() => {
-    if (!profile.data) return;
-    setProfileForm({
-      blood_group: profile.data.blood_group,
-      home_pincode: profile.data.home_pincode,
-      age: profile.data.age ?? 30,
-      weight_kg: profile.data.weight_kg ?? 60,
-      last_donation_date: profile.data.last_donation_date ?? "",
-    });
-  }, [profile.data]);
+  const profileForm = profileDraft ?? {
+    blood_group: profile.data?.blood_group ?? "AB+",
+    home_pincode: profile.data?.home_pincode ?? "",
+    age: profile.data?.age ?? 30,
+    weight_kg: profile.data?.weight_kg ?? 60,
+    last_donation_date: profile.data?.last_donation_date ?? "",
+  };
+  const setProfileForm = (next: typeof profileForm) => setProfileDraft(next);
 
   const saveProfile = useMutation({
     mutationFn: () =>
@@ -237,6 +238,29 @@ export function DonorPage() {
     },
     onError: (e: Error) => setError(e.message),
   });
+  const eraseAccount = useMutation({
+    mutationFn: () => api("/api/v1/donors/me/erasure", { method: "POST" }),
+    onSuccess: () => {
+      clearAuth();
+      nav("/login");
+    },
+    onError: (e: Error) => setProfileError(e.message),
+  });
+
+  async function downloadMyData() {
+    try {
+      const data = await api<Record<string, unknown>>("/api/v1/donors/me/export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "ebcn-donor-data-export.json";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setProfileError(e instanceof Error ? e.message : "Could not export data");
+    }
+  }
 
   return (
     <div>
@@ -431,6 +455,37 @@ export function DonorPage() {
           </p>
         ))}
         {(history.data || []).length === 0 && <p className="page-sub">No donations recorded.</p>}
+      </div>
+      <div className="panel">
+        <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Privacy &amp; DPDP Act rights</h2>
+        <p className="page-sub">
+          Download a copy of your personal and donation records, or request account erasure (clinical unit
+          traceability is preserved in anonymised form).
+        </p>
+        <div className="row">
+          <button className="btn" type="button" onClick={downloadMyData}>
+            Download my data (JSON)
+          </button>
+          {!confirmErase ? (
+            <button className="btn" type="button" onClick={() => setConfirmErase(true)}>
+              Erase my account
+            </button>
+          ) : (
+            <>
+              <button
+                className="btn primary"
+                type="button"
+                disabled={eraseAccount.isPending}
+                onClick={() => eraseAccount.mutate()}
+              >
+                {eraseAccount.isPending ? "Erasing…" : "Confirm permanent erasure"}
+              </button>
+              <button className="btn" type="button" onClick={() => setConfirmErase(false)}>
+                Cancel
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

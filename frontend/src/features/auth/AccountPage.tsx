@@ -1,12 +1,24 @@
 import { type FormEvent, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type LoginResponse, setAuth } from "../../shared/api/client";
+
+type MeResponse = { mfa_enabled: boolean };
 
 const BLANK = { current: "", next: "", confirm: "" };
 
 export function AccountPage() {
+  const qc = useQueryClient();
   const [form, setForm] = useState(BLANK);
   const [mismatch, setMismatch] = useState(false);
+  const me = useQuery({
+    queryKey: ["auth-me"],
+    queryFn: () => api<MeResponse>("/api/v1/auth/me"),
+  });
+  const toggleMfa = useMutation({
+    mutationFn: (enable: boolean) =>
+      api<MeResponse>(`/api/v1/auth/mfa/${enable ? "enable" : "disable"}`, { method: "POST" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["auth-me"] }),
+  });
   const change = useMutation({
     mutationFn: () =>
       api<LoginResponse>("/api/v1/auth/change-password", {
@@ -74,6 +86,28 @@ export function AccountPage() {
             {change.isPending ? "Saving…" : "Change password"}
           </button>
         </form>
+      </div>
+      <div className="panel">
+        <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Two-factor authentication (MFA)</h2>
+        <p className="page-sub">
+          Require a one-time email verification code after signing in with your password.
+        </p>
+        {toggleMfa.error && <div className="error" role="alert">{toggleMfa.error.message}</div>}
+        <div className="row">
+          <span>
+            Status: <strong>{me.data?.mfa_enabled ? "Enabled" : "Disabled"}</strong>
+          </span>
+          {me.data && (
+            <button
+              className="btn"
+              type="button"
+              disabled={toggleMfa.isPending}
+              onClick={() => toggleMfa.mutate(!me.data.mfa_enabled)}
+            >
+              {me.data.mfa_enabled ? "Disable MFA" : "Enable MFA"}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
