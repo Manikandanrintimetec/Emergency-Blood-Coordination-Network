@@ -32,8 +32,9 @@ class HospitalOut(ORMModel):
 
 
 class LicenceVerifyRequest(InputModel):
-    verified: bool
+    verified: bool | None = None
     notes: str | None = Field(default=None, max_length=512)
+    auto_check: bool = False
 
 
 class HospitalStatusUpdate(InputModel):

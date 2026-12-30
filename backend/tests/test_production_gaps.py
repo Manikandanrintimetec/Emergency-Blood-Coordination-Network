@@ -1,7 +1,10 @@
+from datetime import datetime, timedelta, timezone
+
 from app.core.config import Settings
-from app.core.enums import RoleName
+from app.core.enums import RequestStatus, RoleName
 from app.core.security import hash_password
-from app.models import Donor, Hospital, User, UserRole
+from app.jobs.pii_retention import purge_expired_request_pii
+from app.models import Donor, Hospital, Request, User, UserRole
 from app.notifications.factory import build_notifier
 from app.notifications.http_sms import HttpSmsNotificationService
 from app.notifications.sms_stub import SmsNotificationService
@@ -134,3 +137,102 @@ def test_sms_factory_selects_http_adapter_when_configured(db_session, monkeypatc
     )
     http_notifier = build_notifier(db_session)
     assert any(isinstance(s, HttpSmsNotificationService) for s in http_notifier.services)
+
+
+def test_dpdp_consent_version_and_pii_retention(client, db_session):
+    reg = client.post(
+        f"{API}/donors/register",
+        json={
+            "email": "dpdp.donor@ebcn.test",
+            "full_name": "DPDP Donor",
+            "password": "Password123!",
+            "blood_group": "O+",
+            "home_pincode": "600001",
+            "age": 28,
+            "weight_kg": 62,
+            "consent": True,
+        },
+    )
+    assert reg.status_code == 200, reg.text
+    r = client.post(f"{API}/auth/login", json={"email": "dpdp.donor@ebcn.test", "password": "Password123!"})
+    headers = {"Authorization": f"Bearer {r.json()['token']}"}
+    me = client.get(f"{API}/donors/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["consent_version"] == "dpdp-2023-v1"
+    assert me.json()["consent_recorded_at"] is not None
+
+    city = db_session.query(Hospital).filter(Hospital.name == "City Care").first()
+    old_req = Request(
+        public_code="REQ-OLD-PII",
+        hospital_id=city.id,
+        blood_group="O+",
+        component="RED_CELLS",
+        units_required=1,
+        priority="normal",
+        needed_by=datetime.now(timezone.utc) - timedelta(days=40),
+        status=RequestStatus.CLOSED.value,
+        status_changed_at=datetime.now(timezone.utc) - timedelta(days=35),
+        contact_email="family@example.test",
+        contact_phone="+919999999999",
+        patient_ref="Ward-4B",
+    )
+    recent_req = Request(
+        public_code="REQ-NEW-PII",
+        hospital_id=city.id,
+        blood_group="O+",
+        component="RED_CELLS",
+        units_required=1,
+        priority="normal",
+        needed_by=datetime.now(timezone.utc) + timedelta(days=2),
+        status=RequestStatus.CLOSED.value,
+        status_changed_at=datetime.now(timezone.utc) - timedelta(days=5),
+        contact_email="keep@example.test",
+    )
+    db_session.add_all([old_req, recent_req])
+    db_session.commit()
+
+    purged = purge_expired_request_pii(db_session, retention_days=30)
+    assert purged == 1
+    db_session.refresh(old_req)
+    db_session.refresh(recent_req)
+    assert old_req.contact_email is None
+    assert old_req.contact_phone is None
+    assert old_req.patient_ref is None
+    assert recent_req.contact_email == "keep@example.test"
+
+
+def test_external_licence_registry_auto_check(client, db_session, monkeypatch):
+    platform_user = User(
+        email="platform.ext@ebcn.test",
+        full_name="Platform Admin",
+        hashed_password=hash_password(password_for("platform.ext@ebcn.test")),
+        hospital_id=None,
+    )
+    db_session.add(platform_user)
+    db_session.flush()
+    db_session.add(UserRole(user_id=platform_user.id, role=RoleName.PLATFORM_ADMIN.value))
+    db_session.commit()
+
+    class _FakeResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"verified": True, "notes": "SBTC registry active"}
+
+    monkeypatch.setattr(
+        "app.api.v1.admin.get_settings",
+        lambda: Settings(licence_registry_url="https://registry.example.test/check"),
+    )
+    monkeypatch.setattr("app.api.v1.admin.httpx.get", lambda *a, **kw: _FakeResp())
+
+    city = db_session.query(Hospital).filter(Hospital.name == "City Care").first()
+    headers = _login_headers(client, "platform.ext@ebcn.test")
+    res = client.post(
+        f"{API}/admin/hospitals/{city.id}/verify-licence",
+        headers=headers,
+        json={"auto_check": True},
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["licence_verified"] is True
+    assert res.json()["licence_notes"] == "SBTC registry active"

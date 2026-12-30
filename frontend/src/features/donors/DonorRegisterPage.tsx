@@ -118,8 +118,12 @@ export function DonorRegisterPage() {
             onChange={(e) => setForm({ ...form, consent: e.target.checked })}
             required
           />
-          I consent to be contacted for planned donation invitations
+          I consent to be contacted for planned donation invitations (DPDP Act, 2023 · v1)
         </label>
+        <p className="page-sub" style={{ marginTop: 0 }}>
+          Privacy notice: We collect only your blood group, rounded PIN-code area, age, weight, and last donation
+          date to match planned hospital shortages. You can export or erase your data at any time.
+        </p>
         {error && <div className="error">{error}</div>}
         <button className="btn primary" type="submit">
           Create donor account

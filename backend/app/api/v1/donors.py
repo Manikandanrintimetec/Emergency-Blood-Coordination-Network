@@ -80,6 +80,8 @@ def get_me(db: Session = Depends(get_db), user: User = Depends(require_roles(Rol
         "last_donation_date": donor.last_donation_date,
         "available": donor.available,
         "consent": donor.consent,
+        "consent_version": donor.consent_version,
+        "consent_recorded_at": donor.consent_recorded_at,
     }
 
 
@@ -108,6 +110,8 @@ def update_me(
         "last_donation_date": donor.last_donation_date,
         "available": donor.available,
         "consent": donor.consent,
+        "consent_version": donor.consent_version,
+        "consent_recorded_at": donor.consent_recorded_at,
     }
 
 

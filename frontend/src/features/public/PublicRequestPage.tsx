@@ -196,6 +196,10 @@ export function PublicRequestPage() {
             />
           </label>
           {error && <div className="error">{error}</div>}
+          <p className="page-sub">
+            Privacy notice (DPDP Act, 2023): Contact details are used only for hospital verification and status
+            updates, masked in logs, and automatically purged after the retention period once closed.
+          </p>
           <button className="btn primary" type="submit">
             Submit for verification
           </button>

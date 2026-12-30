@@ -14,6 +14,9 @@ from app.services.audit_service import log_action
 from app.services.config_service import get_or_create_config
 
 
+DPDP_CONSENT_VERSION = "dpdp-2023-v1"
+
+
 def _checked_pincode(value: str) -> str:
     pincode = value.strip()
     if not pincode_format_ok(pincode):
@@ -82,9 +85,18 @@ def register_donor(
         last_donation_date=last_donation_date,
         available=True,
         consent=True,
+        consent_version=DPDP_CONSENT_VERSION,
+        consent_recorded_at=datetime.now(timezone.utc),
     )
     db.add(donor)
-    log_action(db, actor_id=user.id, action="donor.register", entity_type="donor", entity_id=user.id)
+    log_action(
+        db,
+        actor_id=user.id,
+        action="donor.register",
+        entity_type="donor",
+        entity_id=user.id,
+        meta={"consent_version": DPDP_CONSENT_VERSION},
+    )
     db.commit()
     db.refresh(donor)
     return donor
@@ -221,6 +233,8 @@ def export_donor_data(db: Session, user: User) -> dict:
             "last_donation_date": donor.last_donation_date.isoformat() if donor.last_donation_date else None,
             "available": donor.available,
             "consent": donor.consent,
+            "consent_version": donor.consent_version,
+            "consent_recorded_at": donor.consent_recorded_at.isoformat() if donor.consent_recorded_at else None,
         },
         "eligibility": eligibility,
         "invitations": [

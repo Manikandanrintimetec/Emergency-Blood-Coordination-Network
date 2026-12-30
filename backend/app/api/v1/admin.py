@@ -1,10 +1,10 @@
 from datetime import datetime, timezone
 
-from datetime import datetime, timezone
-
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.deps import require_roles
 from app.core.enums import HospitalStatus, RoleName
 from app.db.session import get_db
@@ -96,16 +96,47 @@ def verify_hospital_licence(
     hospital = db.get(Hospital, hospital_id)
     if not hospital:
         raise HTTPException(404, "Hospital not found")
-    hospital.licence_verified = body.verified
-    hospital.licence_verified_at = datetime.now(timezone.utc) if body.verified else None
-    hospital.licence_notes = body.notes
+    verified = body.verified
+    notes = body.notes
+    settings = get_settings()
+    if body.auto_check:
+        if not settings.licence_registry_url:
+            raise HTTPException(400, "External licence registry URL is not configured")
+        headers = (
+            {"Authorization": f"Bearer {settings.licence_registry_api_key}"}
+            if settings.licence_registry_api_key
+            else {}
+        )
+        try:
+            resp = httpx.get(
+                settings.licence_registry_url,
+                params={"licence_number": hospital.licence_number},
+                headers=headers,
+                timeout=5.0,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            verified = bool(data.get("verified"))
+            notes = notes or data.get("notes") or "Verified via external licence registry"
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(502, f"External licence registry check failed: {type(exc).__name__}") from exc
+    if verified is None:
+        raise HTTPException(400, "Provide verified=true/false or auto_check=true")
+    hospital.licence_verified = verified
+    hospital.licence_verified_at = datetime.now(timezone.utc) if verified else None
+    hospital.licence_notes = notes
     log_action(
         db,
         actor_id=user.id,
         action="hospital.licence.verify",
         entity_type="hospital",
         entity_id=hospital.id,
-        meta={"verified": body.verified, "licence_number": hospital.licence_number, "notes": body.notes},
+        meta={
+            "verified": verified,
+            "licence_number": hospital.licence_number,
+            "notes": notes,
+            "auto_check": body.auto_check,
+        },
         hospital_id=hospital.id,
     )
     db.commit()
