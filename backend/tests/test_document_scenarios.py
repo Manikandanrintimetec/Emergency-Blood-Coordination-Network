@@ -307,13 +307,13 @@ def test_scenario_2_donor_flow_to_cleared_unit(client, db_session, city_a_neg):
     city = city_a_neg
 
     alerts = db_session.query(DonorAlert).filter(DonorAlert.request_id == req["id"]).order_by(DonorAlert.id).all()
-    donors = {a.id: db_session.query(Donor).get(a.donor_id) for a in alerts}
+    donors = {a.id: db_session.get(Donor, a.donor_id) for a in alerts}
     slot = (now() + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0).isoformat()
 
     # donors book slots: intents, not stock
     booked = []
     for alert in alerts[:2]:
-        email = db_session.query(User).get(donors[alert.id].user_id).email
+        email = db_session.get(User, donors[alert.id].user_id).email
         r = client.post(
             f"{API}/donor-alerts/{alert.id}/accept",
             headers=login(client, email),
@@ -373,8 +373,8 @@ def test_scenario_2_donor_flow_to_cleared_unit(client, db_session, city_a_neg):
 def test_failed_unit_is_discarded_and_never_offered(client, db_session, city_a_neg):
     priya, req, _ = drive_to_donor_outreach(client, db_session, city_a_neg)
     alert = db_session.query(DonorAlert).filter(DonorAlert.request_id == req["id"]).order_by(DonorAlert.id).first()
-    donor = db_session.query(Donor).get(alert.donor_id)
-    email = db_session.query(User).get(donor.user_id).email
+    donor = db_session.get(Donor, alert.donor_id)
+    email = db_session.get(User, donor.user_id).email
     slot = (now() + timedelta(days=1)).isoformat()
     appt = client.post(
         f"{API}/donor-alerts/{alert.id}/accept",

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getUser } from "../../shared/api/client";
@@ -58,26 +58,29 @@ export function RequestsPage() {
     queryFn: () => api<RequestRow[]>("/api/v1/requests"),
     refetchInterval: 8000,
   });
-  const [form, setForm] = useState({
-    blood_group: "AB+",
-    component: "RED_CELLS",
-    units_required: 6,
-    priority: "critical",
-    needed_by: hoursFromNow(2),
-    notes: "Trauma case",
+  const [initialDraft] = useState<Draft | null>(() => {
+    const raw = sessionStorage.getItem("ebcn_ai_draft");
+    if (!raw) return null;
+    sessionStorage.removeItem("ebcn_ai_draft");
+    return JSON.parse(raw) as Draft;
   });
+  const [form, setForm] = useState(() =>
+    initialDraft
+      ? draftToForm(initialDraft)
+      : {
+          blood_group: "AB+",
+          component: "RED_CELLS",
+          units_required: 6,
+          priority: "critical",
+          needed_by: hoursFromNow(2),
+          notes: "Trauma case",
+        },
+  );
   const [error, setError] = useState("");
   const [reviewing, setReviewing] = useState(false);
-  const [draftText, setDraftText] = useState("Need 4 AB plus red cells for surgery Friday morning");
-
-  useEffect(() => {
-    const raw = sessionStorage.getItem("ebcn_ai_draft");
-    if (!raw) return;
-    sessionStorage.removeItem("ebcn_ai_draft");
-    const draft = JSON.parse(raw) as Draft;
-    setForm(draftToForm(draft));
-    if (draft.notes) setDraftText(draft.notes);
-  }, []);
+  const [draftText, setDraftText] = useState(
+    () => initialDraft?.notes || "Need 4 AB plus red cells for surgery Friday morning",
+  );
 
   const create = useMutation({
     mutationFn: () =>

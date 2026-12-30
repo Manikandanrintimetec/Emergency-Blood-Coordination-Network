@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_use_tls: bool = True
+    sms_webhook_url: str = ""
+    sms_api_key: str = ""
+    sms_sender_id: str = "EBCN"
+    sms_dlt_template_id: str = ""
     otp_demo_echo: bool = True
     upload_dir: str = "uploads"
 

@@ -121,6 +121,16 @@ def update_consent(
     return {"consent": donor.consent}
 
 
+@router.get("/donors/me/export")
+def export_my_data(db: Session = Depends(get_db), user: User = Depends(require_roles(RoleName.DONOR.value))):
+    return donor_service.export_donor_data(db, user)
+
+
+@router.post("/donors/me/erasure")
+def erase_my_data(db: Session = Depends(get_db), user: User = Depends(require_roles(RoleName.DONOR.value))):
+    return donor_service.erase_donor_data(db, user)
+
+
 @router.get("/donors/me/eligibility")
 def eligibility(db: Session = Depends(get_db), user: User = Depends(require_roles(RoleName.DONOR.value))):
     donor = donor_service.get_donor_for_user(db, user.id)

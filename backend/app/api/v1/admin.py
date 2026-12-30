@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,7 @@ from app.schemas.admin import (
     HospitalOut,
     HospitalProfileUpdate,
     HospitalStatusUpdate,
+    LicenceVerifyRequest,
     NetworkConfigOut,
     NetworkConfigUpdate,
     StaffCreate,
@@ -81,6 +84,33 @@ def update_status(
     user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
 ):
     return admin_service.change_hospital_status(db, user, hospital_id, body.status)
+
+
+@router.post("/admin/hospitals/{hospital_id}/verify-licence", response_model=HospitalOut)
+def verify_hospital_licence(
+    hospital_id: int,
+    body: LicenceVerifyRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(RoleName.PLATFORM_ADMIN.value)),
+):
+    hospital = db.get(Hospital, hospital_id)
+    if not hospital:
+        raise HTTPException(404, "Hospital not found")
+    hospital.licence_verified = body.verified
+    hospital.licence_verified_at = datetime.now(timezone.utc) if body.verified else None
+    hospital.licence_notes = body.notes
+    log_action(
+        db,
+        actor_id=user.id,
+        action="hospital.licence.verify",
+        entity_type="hospital",
+        entity_id=hospital.id,
+        meta={"verified": body.verified, "licence_number": hospital.licence_number, "notes": body.notes},
+        hospital_id=hospital.id,
+    )
+    db.commit()
+    db.refresh(hospital)
+    return hospital
 
 
 @router.get("/admin/hospitals/{hospital_id}/staff", response_model=list[StaffOut])

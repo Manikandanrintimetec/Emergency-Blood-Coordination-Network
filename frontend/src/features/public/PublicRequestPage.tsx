@@ -11,7 +11,7 @@ export function PublicRequestPage() {
     queryKey: ["public-hospitals"],
     queryFn: () => api<Hospital[]>("/api/v1/public/hospitals"),
   });
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => ({
     hospital_id: "",
     blood_group: "AB+",
     component: "RED_CELLS",
@@ -22,7 +22,7 @@ export function PublicRequestPage() {
     contact_name: "",
     contact_email: "",
     contact_phone: "",
-  });
+  }));
   const [file, setFile] = useState<File | null>(null);
   const [result, setResult] = useState<Created | null>(null);
   const [uploaded, setUploaded] = useState("");
